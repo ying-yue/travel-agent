@@ -1,0 +1,2005 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>旅遊行程規劃助手</title>
+
+  <!-- Tailwind CSS v3 CDN（固定 v3，不使用 v4 語法） -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    /* Tailwind 自訂主題設定：清爽淺色系、藍綠重點色 */
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: {
+              50: '#effaf8',
+              100: '#d8f2ec',
+              200: '#b4e4d9',
+              300: '#84cfc0',
+              400: '#56b4a3',
+              500: '#3d9889',
+              600: '#2f7a70',
+              700: '#29625b',
+              800: '#254f4a',
+              900: '#23423e'
+            },
+            accent: '#0ea5a4'
+          },
+          boxShadow: {
+            soft: '0 8px 24px rgba(15, 23, 42, 0.06)'
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Leaflet.js 地圖樣式與腳本（OpenStreetMap，免 API Key） -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  >
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <style>
+    /* 地圖容器必須有明確高度，否則 Leaflet 地圖不會顯示 */
+    #map {
+      height: 42vh;
+      min-height: 320px;
+      width: 100%;
+      position: relative;
+      z-index: 0;
+    }
+
+    @media (min-width: 1024px) {
+      #map {
+        height: calc(100vh - 250px);
+        min-height: 560px;
+      }
+    }
+
+    /* iPad 觸控優化：避免點擊延遲與 hover 依賴 */
+    button, input, select, textarea {
+      touch-action: manipulation;
+    }
+
+    /* 輸入框字級至少 16px，避免 iPad Safari 自動縮放 */
+    input, select, textarea {
+      font-size: 16px;
+    }
+
+    /* 隱藏元素用於 tab 切換 */
+    .tab-panel[hidden] {
+      display: none !important;
+    }
+
+    /* 提示彈窗動畫 */
+    .toast-enter {
+      opacity: 0;
+      transform: translate(-50%, 12px);
+    }
+    .toast-show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .toast-hide {
+      opacity: 0;
+      transform: translate(-50%, 12px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <div class="min-h-screen">
+    <!-- 頁首 -->
+    <header class="bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">旅遊行程規劃助手</h1>
+            <p class="text-sm sm:text-base text-slate-600 mt-1">規劃路線、整理行程、掌握旅費</p>
+          </div>
+          <div class="flex items-center gap-2 text-sm text-slate-600 bg-primary-50 border border-primary-100 rounded-xl px-4 py-3">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <span id="saveStatus" class="font-medium text-primary-700">已自動儲存</span>
+            <button id="clearDataBtn" type="button" class="ml-1 min-h-[44px] px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 font-medium">清除資料</button>
+          </div>
+        </div>
+
+        <!-- 天數切換與旅程天數設定 -->
+        <div class="mt-4 flex flex-col gap-3">
+          <div class="flex flex-wrap gap-2" id="dayTabs" aria-label="天數切換"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+            <span class="px-1">目前檢視：<span id="currentDayLabel" class="ml-1 font-semibold text-slate-700">Day 1</span></span>
+            <button id="dayCountBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-50 active:bg-slate-100">
+              旅程天數：<span id="dayCountLabel" class="font-semibold text-primary-700">3 天</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主內容：桌機左右分欄，平板/手機上下堆疊 -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+
+        <!-- 左側：地圖與景點 -->
+        <section class="lg:col-span-3 bg-white rounded-2xl shadow-soft border border-slate-200 overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-100">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 class="text-xl font-bold text-slate-900">地圖與路線</h2>
+                <p class="text-sm text-slate-600 mt-1">在地圖上標記想去的地點，安排當天的行程動線。</p>
+              </div>
+              <button id="quickAddBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 text-white font-medium hover:bg-primary-700 active:bg-primary-800 shadow-sm">
+                新增地點
+              </button>
+            </div>
+
+            <!-- 分類標籤（口袋名單分類） -->
+            <div class="mt-4">
+              <p class="text-sm font-medium text-slate-700 mb-2">口袋名單分類</p>
+              <div class="flex flex-wrap gap-2" id="categoryChips">
+                <button type="button" class="category-chip min-h-[44px] px-4 py-2 rounded-full bg-primary-100 text-primary-800 border border-primary-200 text-sm font-medium" data-category="全部">全部</button>
+                <button type="button" class="category-chip min-h-[44px] px-4 py-2 rounded-full bg-white text-slate-700 border border-slate-300 text-sm font-medium" data-category="景點">景點</button>
+                <button type="button" class="category-chip min-h-[44px] px-4 py-2 rounded-full bg-white text-slate-700 border border-slate-300 text-sm font-medium" data-category="餐飲">餐飲</button>
+                <button type="button" class="category-chip min-h-[44px] px-4 py-2 rounded-full bg-white text-slate-700 border border-slate-300 text-sm font-medium" data-category="交通">交通</button>
+                <button type="button" class="category-chip min-h-[44px] px-4 py-2 rounded-full bg-white text-slate-700 border border-slate-300 text-sm font-medium" data-category="住宿">住宿</button>
+                <button type="button" class="category-chip min-h-[44px] px-4 py-2 rounded-full bg-white text-slate-700 border border-slate-300 text-sm font-medium" data-category="其他">其他</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Leaflet 地圖容器：需有明確高度 -->
+          <div class="p-4 sm:p-5">
+            <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-slate-700">路線方式</span>
+                <div class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1" id="routeModeGroup" role="group" aria-label="路線交通方式">
+                  <button type="button" class="route-mode-btn min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium bg-primary-600 text-white" data-mode="driving">開車</button>
+                  <button type="button" class="route-mode-btn min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-slate-600" data-mode="foot">步行</button>
+                  <button type="button" class="route-mode-btn min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-slate-600" data-mode="bike">騎車</button>
+                </div>
+              </div>
+              <p id="routeSummary" class="text-sm text-slate-500">加入 2 個以上行程後，會自動規劃路線。</p>
+            </div>
+            <div id="map" class="rounded-xl border border-slate-200 shadow-inner" aria-label="互動式地圖"></div>
+          </div>
+        </section>
+
+        <!-- 右側：行程與預算 -->
+        <section class="lg:col-span-2 bg-white rounded-2xl shadow-soft border border-slate-200 overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-100">
+            <!-- Tab 切換按鈕 -->
+            <div class="grid grid-cols-3 gap-2" role="tablist" aria-label="內容切換">
+              <button type="button" class="tab-btn min-h-[44px] px-2 py-2 rounded-xl text-sm font-medium border border-primary-500 bg-primary-500 text-white" data-tab="itinerary" role="tab" aria-selected="true">行程</button>
+              <button type="button" class="tab-btn min-h-[44px] px-2 py-2 rounded-xl text-sm font-medium border border-slate-300 bg-white text-slate-700" data-tab="backup" role="tab" aria-selected="false">備案</button>
+              <button type="button" class="tab-btn min-h-[44px] px-2 py-2 rounded-xl text-sm font-medium border border-slate-300 bg-white text-slate-700" data-tab="budget" role="tab" aria-selected="false">預算</button>
+            </div>
+          </div>
+
+          <div class="p-4 sm:p-5 space-y-5">
+            <!-- 行程規劃 / 口袋名單 -->
+            <div class="tab-panel space-y-4" data-tab-panel="itinerary" role="tabpanel">
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <h3 class="font-semibold text-slate-900 mb-3">口袋名單</h3>
+                <ul class="space-y-2" id="pocketList"></ul>
+              </div>
+
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 class="font-semibold text-slate-900">當日行程</h3>
+                    <p id="itineraryDaySpent" class="text-xs text-slate-500 mt-1">今日小計 NT$ 0</p>
+                  </div>
+                  <span id="itineraryDayBadge" class="text-xs font-medium text-primary-700 bg-primary-50 border border-primary-100 px-2.5 py-1 rounded-full">Day 1</span>
+                </div>
+                <ol class="space-y-3" id="itineraryList"></ol>
+              </div>
+            </div>
+
+            <!-- 智慧備案 -->
+            <div class="tab-panel space-y-4" data-tab-panel="backup" role="tabpanel" hidden>
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <div class="flex items-center justify-between gap-4">
+                  <h3 class="font-semibold text-slate-900">天氣與備案</h3>
+                  <label class="inline-flex items-center gap-2 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl cursor-pointer select-none">
+                    <input id="rainModeToggle" type="checkbox" class="w-5 h-5 accent-teal-600">
+                    <span class="text-sm font-medium text-slate-700">雨天模式</span>
+                  </label>
+                </div>
+                <div id="weatherStatus" class="mt-4 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
+                  開啟雨天模式後，會顯示受影響的戶外行程與替代建議。
+                </div>
+              </div>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <h4 class="font-semibold text-slate-900 mb-3">受影響的戶外行程</h4>
+                <div id="affectedList" class="space-y-2 text-sm text-slate-600">
+                  <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">尚未偵測到受影響行程。</div>
+                </div>
+              </div>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <h4 class="font-semibold text-slate-900 mb-3">推薦備案</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="backupSuggestions">
+                  <div class="rounded-lg border border-slate-200 p-3 bg-slate-50">
+                    <p class="text-xs font-semibold text-primary-700 mb-1">室內備案</p>
+                    <p class="font-medium text-slate-800">國立自然科學博物館</p>
+                    <p class="text-xs text-slate-500 mt-1">距離原行程約 2.1 公里</p>
+                  </div>
+                  <div class="rounded-lg border border-slate-200 p-3 bg-slate-50">
+                    <p class="text-xs font-semibold text-amber-700 mb-1">周邊美食</p>
+                    <p class="font-medium text-slate-800">宮原眼科周邊餐廳</p>
+                    <p class="text-xs text-slate-500 mt-1">距離原行程約 1.4 公里</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 預算與記帳 -->
+            <div class="tab-panel space-y-4" data-tab-panel="budget" role="tabpanel" hidden>
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <h3 class="font-semibold text-slate-900 mb-3">預算設定</h3>
+                <label class="block max-w-xs">
+                  <span class="text-sm font-medium text-slate-700">旅程總預算（NT$）</span>
+                  <input id="totalBudgetInput" type="number" min="0" step="100" inputmode="numeric" value="3000" class="mt-1 w-full min-h-[44px] rounded-xl border-slate-300 border px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-300">
+                </label>
+                <p class="text-xs text-slate-500 mt-2">花費會依你加入的行程自動計算；行程與預算會自動儲存在此瀏覽器。</p>
+              </div>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+                <div>
+                  <div class="flex items-center justify-between text-sm mb-2">
+                    <span class="font-medium text-slate-700">總預算使用率</span>
+                    <span id="budgetPercentLabel" class="font-semibold text-primary-700">0%</span>
+                  </div>
+                  <div class="w-full h-4 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                    <div id="budgetProgressBar" class="h-full bg-primary-500 rounded-full transition-all" style="width: 0%;"></div>
+                  </div>
+                  <p id="budgetWarning" class="mt-2 text-sm text-slate-500">目前花費在預算範圍內。</p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                  <div class="rounded-lg bg-slate-50 border border-slate-200 p-3">
+                    <p class="text-slate-500">總預算</p>
+                    <p id="totalBudgetText" class="font-bold text-slate-900 text-lg">NT$ 3,000</p>
+                  </div>
+                  <div class="rounded-lg bg-slate-50 border border-slate-200 p-3">
+                    <p class="text-slate-500">總花費</p>
+                    <p id="totalSpentText" class="font-bold text-slate-900 text-lg">NT$ 0</p>
+                  </div>
+                  <div class="rounded-lg bg-slate-50 border border-slate-200 p-3">
+                    <p class="text-slate-500">剩餘額度</p>
+                    <p id="remainingBudgetText" class="font-bold text-emerald-600 text-lg">NT$ 3,000</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <h4 class="font-semibold text-slate-900 mb-3">分類額度與花費</h4>
+                <div class="space-y-3" id="budgetCategoryList"></div>
+              </div>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <h4 class="font-semibold text-slate-900 mb-3">每日花費小計</h4>
+                <div class="space-y-2" id="dailySpentList"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 新增地點視窗 -->
+  <div id="addPlaceModal" class="fixed inset-0 z-[1200] hidden items-center justify-center p-4 bg-slate-900/45">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-5 max-h-[calc(100vh-2rem)] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900">新增地點</h3>
+        <button id="closeAddPlaceModalBtn" type="button" class="min-h-[44px] min-w-[44px] rounded-lg text-slate-500 hover:bg-slate-100">✕</button>
+      </div>
+      <div class="space-y-3">
+        <label class="block relative">
+          <span class="text-sm font-medium text-slate-700">地點名稱或地址</span>
+          <input id="placeNameInput" type="text" maxlength="60" autocomplete="off" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2" placeholder="輸入地名搜尋，或選擇建議">
+          <p id="placeNameError" class="text-xs text-red-600 mt-1 hidden"></p>
+          <div id="placeSuggestions" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 max-h-60 overflow-y-auto"></div>
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="text-sm font-medium text-slate-700">時間</span>
+            <input id="placeTimeInput" type="time" value="09:00" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
+            <p id="placeTimeError" class="text-xs text-red-600 mt-1 hidden"></p>
+          </label>
+          <label class="block">
+            <span class="text-sm font-medium text-slate-700">分類</span>
+            <select id="placeCategoryInput" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 bg-white">
+              <option value="景點">景點</option>
+              <option value="餐飲">餐飲</option>
+              <option value="交通">交通</option>
+              <option value="住宿">住宿</option>
+              <option value="其他">其他</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="text-sm font-medium text-slate-700">加入到</span>
+            <select id="placeTargetInput" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 bg-white">
+              <option value="itinerary">當日行程</option>
+              <option value="pocket">口袋名單</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="text-sm font-medium text-slate-700">類型</span>
+            <select id="placeTypeInput" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 bg-white">
+              <option value="室內">室內</option>
+              <option value="戶外">戶外</option>
+            </select>
+          </label>
+        </div>
+        <label class="block">
+          <span class="text-sm font-medium text-slate-700">預估花費（NT$）</span>
+          <input id="placeCostInput" type="number" min="0" max="100000" step="1" inputmode="numeric" value="0" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
+          <p id="placeCostError" class="text-xs text-red-600 mt-1 hidden"></p>
+        </label>
+        <label class="block">
+          <span class="text-sm font-medium text-slate-700">備註</span>
+          <input id="placeNoteInput" type="text" maxlength="60" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2" placeholder="可留空">
+        </label>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="text-sm font-medium text-slate-700">地圖位置</p>
+              <p id="placeCoordText" class="text-xs text-slate-500 mt-0.5">尚未選取位置</p>
+            </div>
+            <button id="pickLocationBtn" type="button" class="min-h-[44px] px-3 py-2 rounded-xl border border-primary-300 text-primary-700 bg-white text-sm font-medium">從地圖選取</button>
+          </div>
+        </div>
+      </div>
+      <div class="mt-5 flex gap-2 justify-end">
+        <button id="cancelAddPlaceBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 bg-white">取消</button>
+        <button id="confirmAddPlaceBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 text-white font-medium">新增</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 旅程天數設定視窗 -->
+  <div id="dayCountModal" class="fixed inset-0 z-[1200] hidden items-center justify-center p-4 bg-slate-900/45">
+    <div class="w-full max-w-sm bg-white rounded-2xl shadow-xl border border-slate-200 p-5 max-h-[calc(100vh-2rem)] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900">設定旅程天數</h3>
+        <button id="closeDayCountModalBtn" type="button" class="min-h-[44px] min-w-[44px] rounded-lg text-slate-500 hover:bg-slate-100">✕</button>
+      </div>
+      <label class="block">
+        <span class="text-sm font-medium text-slate-700">總共幾天？</span>
+        <input id="dayCountInput" type="number" min="1" max="14" step="1" inputmode="numeric" placeholder="例如 3" class="mt-1 w-full min-h-[48px] rounded-xl border border-slate-300 px-3 py-2 text-lg text-center focus:outline-none focus:ring-2 focus:ring-primary-300">
+        <p id="dayCountError" class="text-xs text-red-600 mt-1 hidden"></p>
+        <p class="text-xs text-slate-500 mt-2">可設定 1–14 天；減少天數時，若後面的天數已有行程或口袋名單，會先詢問是否刪除。</p>
+      </label>
+      <div class="mt-5 flex gap-2 justify-end">
+        <button id="cancelDayCountBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 bg-white">取消</button>
+        <button id="confirmDayCountBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 text-white font-medium">套用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 提示彈窗 -->
+  <div id="toast" class="fixed left-1/2 bottom-6 z-[1200] max-w-[calc(100vw-2rem)] px-4 py-3 rounded-xl bg-slate-900/92 text-white text-sm shadow-lg toast-enter pointer-events-none" aria-live="polite"></div>
+
+  <script>
+    /* 示範景點資料庫：供備案推薦與搜尋建議使用 */
+    const DEMO_DB = {
+      indoor: [
+        { name: '國立自然科學博物館', lat: 24.1573, lng: 120.6660, category: '景點', type: '室內', cost: 100, note: '適合親子與雨天備案' },
+        { name: '臺中國家歌劇院', lat: 24.1627, lng: 120.6406, category: '景點', type: '室內', cost: 0, note: '室內建築參觀' },
+        { name: '國立臺灣美術館', lat: 24.1413, lng: 120.6635, category: '景點', type: '室內', cost: 0, note: '室內展覽' },
+        { name: '勤美誠品綠園道商場', lat: 24.1513, lng: 120.6639, category: '景點', type: '室內', cost: 0, note: '室內逛街休憩' }
+      ],
+      food: [
+        { name: '宮原眼科周邊美食', lat: 24.1378, lng: 120.6834, category: '餐飲', type: '室內', cost: 250, note: '周邊甜點與餐飲' },
+        { name: '第二市場美食', lat: 24.1426, lng: 120.6790, category: '餐飲', type: '室內', cost: 150, note: '在地小吃' },
+        { name: '勤美誠品周邊餐廳', lat: 24.1508, lng: 120.6644, category: '餐飲', type: '室內', cost: 300, note: '周邊餐廳選擇多' },
+        { name: '科博館周邊美食', lat: 24.1562, lng: 120.6674, category: '餐飲', type: '室內', cost: 200, note: '館區周邊用餐' }
+      ],
+      outdoor: [
+        { name: '審計新村', lat: 24.1447, lng: 120.6629, category: '景點', type: '戶外', cost: 0, note: '文創市集' },
+        { name: '草悟道', lat: 24.1486, lng: 120.6645, category: '景點', type: '戶外', cost: 0, note: '散步景點' },
+        { name: '高美濕地', lat: 24.3126, lng: 120.5492, category: '景點', type: '戶外', cost: 0, note: '夕陽景點' },
+        { name: '彩虹眷村', lat: 24.1339, lng: 120.6097, category: '景點', type: '戶外', cost: 0, note: '拍照景點' }
+      ],
+      landmarks: [
+        { name: '水湳市場', lat: 24.1771, lng: 120.6672, category: '餐飲', type: '室內', cost: 150, note: '傳統市場與周邊小吃' },
+        { name: '水湳公園', lat: 24.1767, lng: 120.6755, category: '景點', type: '戶外', cost: 0, note: '社區公園' },
+        { name: '水湳中央公園', lat: 24.1870, lng: 120.6532, category: '景點', type: '戶外', cost: 0, note: '臺中中央公園' },
+        { name: '水湳經貿園區', lat: 24.1830, lng: 120.6670, category: '其他', type: '戶外', cost: 0, note: '園區地標' },
+        { name: '逢甲夜市', lat: 24.1773, lng: 120.6466, category: '餐飲', type: '戶外', cost: 200, note: '夜市小吃' },
+        { name: '逢甲大學', lat: 24.1786, lng: 120.6468, category: '景點', type: '戶外', cost: 0, note: '校園散步' },
+        { name: '一中街商圈', lat: 24.1478, lng: 120.6851, category: '餐飲', type: '戶外', cost: 200, note: '小吃與逛街' },
+        { name: '臺中公園', lat: 24.1447, lng: 120.6837, category: '景點', type: '戶外', cost: 0, note: '市區公園' },
+        { name: '臺中車站', lat: 24.1368, lng: 120.6857, category: '交通', type: '室內', cost: 0, note: '交通樞紐' },
+        { name: '秋紅谷景觀生態公園', lat: 24.1624, lng: 120.6396, category: '景點', type: '戶外', cost: 0, note: '市區夜景' },
+        { name: '柳川水岸景觀步道', lat: 24.1459, lng: 120.6750, category: '景點', type: '戶外', cost: 0, note: '水岸散步' },
+        { name: '綠川水岸廊道', lat: 24.1378, lng: 120.6839, category: '景點', type: '戶外', cost: 0, note: '市區水岸' },
+        { name: '宮原眼科', lat: 24.1378, lng: 120.6834, category: '餐飲', type: '室內', cost: 250, note: '冰淇淋與伴手禮' },
+        { name: '第二市場', lat: 24.1426, lng: 120.6790, category: '餐飲', type: '室內', cost: 150, note: '在地小吃' },
+        { name: '中華路夜市', lat: 24.1444, lng: 120.6748, category: '餐飲', type: '戶外', cost: 200, note: '夜市小吃' },
+        { name: '忠孝路夜市', lat: 24.1327, lng: 120.6776, category: '餐飲', type: '戶外', cost: 200, note: '夜市小吃' },
+        { name: '旱溪夜市', lat: 24.1285, lng: 120.7040, category: '餐飲', type: '戶外', cost: 200, note: '夜市小吃' },
+        { name: '臺中中央公園', lat: 24.1870, lng: 120.6532, category: '景點', type: '戶外', cost: 0, note: '大型公園' },
+        { name: '文心森林公園', lat: 24.1430, lng: 120.6460, category: '景點', type: '戶外', cost: 0, note: '公園與圓滿劇場' },
+        { name: '大坑風景區', lat: 24.1850, lng: 120.7400, category: '景點', type: '戶外', cost: 0, note: '登山步道' },
+        { name: '谷關溫泉', lat: 24.2050, lng: 121.0070, category: '景點', type: '戶外', cost: 500, note: '溫泉區' },
+        { name: '麗寶樂園', lat: 24.3250, lng: 120.6900, category: '景點', type: '戶外', cost: 900, note: '主題樂園' },
+        { name: '后豐鐵馬道', lat: 24.2800, lng: 120.7300, category: '景點', type: '戶外', cost: 200, note: '自行車道' },
+        { name: '東海大學', lat: 24.1790, lng: 120.6010, category: '景點', type: '戶外', cost: 0, note: '校園與路思義教堂' },
+        { name: '路思義教堂', lat: 24.1792, lng: 120.6006, category: '景點', type: '戶外', cost: 0, note: '校園地標' },
+        { name: '精明一街', lat: 24.1574, lng: 120.6520, category: '餐飲', type: '戶外', cost: 250, note: '商圈與咖啡店' },
+        { name: '美術園道', lat: 24.1428, lng: 120.6610, category: '景點', type: '戶外', cost: 0, note: '綠園道散步' },
+        { name: '新光三越台中中港店', lat: 24.1650, lng: 120.6420, category: '其他', type: '室內', cost: 0, note: '百貨公司' },
+        { name: '臺中大遠百', lat: 24.1640, lng: 120.6430, category: '其他', type: '室內', cost: 0, note: '百貨公司' },
+        { name: '老虎城購物中心', lat: 24.1630, lng: 120.6390, category: '其他', type: '室內', cost: 0, note: '購物中心' },
+        { name: '洲際棒球場', lat: 24.2000, lng: 120.6840, category: '景點', type: '戶外', cost: 300, note: '棒球場' },
+        { name: '國立公共資訊圖書館', lat: 24.1260, lng: 120.6710, category: '景點', type: '室內', cost: 0, note: '圖書館' },
+        { name: '臺中文化創意產業園區', lat: 24.1300, lng: 120.6820, category: '景點', type: '室內', cost: 0, note: '文創展覽' }
+      ]
+    };
+
+    /* 路線交通方式與 OSRM 路徑服務設定 */
+    const ROUTE_MODES = {
+      driving: { label: '開車', endpoint: 'https://routing.openstreetmap.de/routed-car/route/v1/driving' },
+      foot: { label: '步行', endpoint: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving' },
+      bike: { label: '騎車', endpoint: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving' }
+    };
+
+    /* 預算分類與本機儲存設定 */
+    const BUDGET_CATEGORIES = ['景點', '餐飲', '交通', '住宿', '其他'];
+    const STORAGE_KEY = 'travelPlanner.v1';
+    const DEFAULT_BUDGET = {
+      total: 3000,
+      categories: { 景點: 800, 餐飲: 900, 交通: 600, 住宿: 500, 其他: 200 }
+    };
+
+    /* 舊版中央公園座標修正：只比對舊座標，避免動到其他同名地點 */
+    const LEGACY_PARK_COORDINATES = {
+      '24.1875,120.6646': { lat: 24.1870, lng: 120.6532 },
+      '24.1885,120.657': { lat: 24.1870, lng: 120.6532 }
+    };
+
+    /* 全域狀態：保存目前頁面狀態與行程資料 */
+    const appState = {
+      currentDay: 1,
+      dayCount: 3,
+      currentTab: 'itinerary',
+      selectedCategory: '全部',
+      map: null,
+      markersLayer: null,
+      routeLine: null,
+      routeMode: 'driving',
+      routeAbort: null,
+      routeSeq: 0,
+      previewMarker: null,
+      toastTimer: null,
+      budgetOverNotified: false,
+      storageWarned: false,
+      rainMode: false,
+      budget: {
+        total: DEFAULT_BUDGET.total,
+        categories: { ...DEFAULT_BUDGET.categories }
+      },
+      pendingLatLng: null,
+      pickingLocation: false,
+      searchTimer: null,
+      searchAbort: null,
+      searchSeq: 0,
+      days: {
+        1: { pocket: [], itinerary: [] },
+        2: { pocket: [], itinerary: [] },
+        3: { pocket: [], itinerary: [] }
+      }
+    };
+
+    /* 取得預設狀態，供初始化與清除資料時使用 */
+    function createDefaultState() {
+      return {
+        currentDay: 1,
+        dayCount: 3,
+        currentTab: 'itinerary',
+        selectedCategory: '全部',
+        routeMode: 'driving',
+        rainMode: false,
+        budget: {
+          total: DEFAULT_BUDGET.total,
+          categories: { ...DEFAULT_BUDGET.categories }
+        },
+        days: {
+          1: { pocket: [], itinerary: [] },
+          2: { pocket: [], itinerary: [] },
+          3: { pocket: [], itinerary: [] }
+        }
+      };
+    }
+
+    /* 套用預設狀態到 appState，保留地圖與執行期物件 */
+    function resetAppState() {
+      const defaults = createDefaultState();
+      appState.currentDay = defaults.currentDay;
+      appState.dayCount = defaults.dayCount;
+      appState.currentTab = defaults.currentTab;
+      appState.selectedCategory = defaults.selectedCategory;
+      appState.routeMode = defaults.routeMode;
+      appState.rainMode = defaults.rainMode;
+      appState.budget = defaults.budget;
+      appState.days = defaults.days;
+      appState.pendingLatLng = null;
+      appState.pickingLocation = false;
+      appState.searchSeq += 1;
+      appState.routeSeq += 1;
+      if (appState.searchAbort) appState.searchAbort.abort();
+      if (appState.routeAbort) appState.routeAbort.abort();
+      appState.searchAbort = null;
+      appState.routeAbort = null;
+      appState.budgetOverNotified = false;
+    }
+
+    /* 清除本機儲存資料並重置畫面，方便 Demo 現場重新展示 */
+    function clearAllData() {
+      if (!confirm('確定要清除所有行程、口袋名單、預算與設定嗎？此動作無法復原。')) return;
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (err) {
+        console.error('清除 localStorage 失敗', err);
+      }
+      resetAppState();
+      clearPreviewMarker();
+      clearRouteLine();
+      document.getElementById('totalBudgetInput').value = String(appState.budget.total);
+      document.getElementById('rainModeToggle').checked = false;
+      document.querySelectorAll('.category-chip').forEach((chip) => {
+        const isAll = chip.dataset.category === '全部';
+        chip.classList.toggle('bg-primary-100', isAll);
+        chip.classList.toggle('text-primary-800', isAll);
+        chip.classList.toggle('border-primary-200', isAll);
+        chip.classList.toggle('bg-white', !isAll);
+        chip.classList.toggle('text-slate-700', !isAll);
+        chip.classList.toggle('border-slate-300', !isAll);
+      });
+      renderBudgetCategoryInputs();
+      renderRouteModeButtons();
+      renderDayButtons();
+      switchTab('itinerary');
+      switchDay(1);
+      renderAll();
+      showToast('已清除所有資料');
+    }
+
+    /* 顯示提示彈窗 */
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.remove('toast-hide');
+      toast.classList.add('toast-show');
+      if (appState.toastTimer) clearTimeout(appState.toastTimer);
+      appState.toastTimer = setTimeout(() => {
+        toast.classList.remove('toast-show');
+        toast.classList.add('toast-hide');
+      }, 2200);
+    }
+
+    /* 取得目前旅程的所有天數編號 */
+    function getDayNumbers() {
+      return Array.from({ length: appState.dayCount }, (_, index) => index + 1);
+    }
+
+    /* 取得目前天數資料 */
+    function getCurrentDayData() {
+      return appState.days[appState.currentDay];
+    }
+
+    /* 取得目前天數的行程資料 */
+    function getCurrentItems() {
+      return getCurrentDayData().itinerary;
+    }
+
+    /* 依時間排序目前天數的行程 */
+    function sortCurrentItems() {
+      getCurrentItems().sort((a, b) => (a.time || '23:59').localeCompare(b.time || '23:59'));
+    }
+
+    /* 取得旅程中所有天數的行程 */
+    function getAllItineraryItems() {
+      return getDayNumbers().flatMap((day) => appState.days[day].itinerary);
+    }
+
+    /* 金錢顯示格式（負數會顯示減號） */
+    function formatMoney(amount) {
+      const value = Math.round(Number(amount) || 0);
+      return `${value < 0 ? '-NT$ ' : 'NT$ '}${Math.abs(value).toLocaleString('zh-TW')}`;
+    }
+
+    /* 整理從 localStorage 讀回的地點資料，避免壞資料讓頁面出錯 */
+    function normalizeStoredItem(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 60) : '';
+      if (!name) return null;
+      const time = /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : '09:00';
+      const category = BUDGET_CATEGORIES.includes(raw.category) ? raw.category : '其他';
+      const placeType = raw.placeType === '戶外' ? '戶外' : '室內';
+      const cost = Number(raw.cost);
+      const lat = raw.lat === null || raw.lat === '' || typeof raw.lat === 'undefined' ? NaN : Number(raw.lat);
+      const lng = raw.lng === null || raw.lng === '' || typeof raw.lng === 'undefined' ? NaN : Number(raw.lng);
+      const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+      // 已存的中央公園行程若還是舊座標，載入時自動移到公園中心
+      const legacyFix = hasCoords && name.includes('中央公園') ? LEGACY_PARK_COORDINATES[`${lat},${lng}`] : null;
+      return {
+        id: typeof raw.id === 'string' && raw.id ? raw.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        name,
+        time,
+        category,
+        placeType,
+        cost: Number.isFinite(cost) ? Math.min(100000, Math.max(0, Math.round(cost))) : 0,
+        note: typeof raw.note === 'string' ? raw.note.slice(0, 120) : '',
+        lat: hasCoords ? (legacyFix ? legacyFix.lat : lat) : null,
+        lng: hasCoords ? (legacyFix ? legacyFix.lng : lng) : null
+      };
+    }
+
+    /* 從 localStorage 讀取上次的行程、預算與設定 */
+    function loadStateFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (!data || typeof data !== 'object') return false;
+
+        const storedDays = data.days && typeof data.days === 'object' ? data.days : {};
+        const storedDayCount = Number(data.dayCount);
+        const savedDayKeys = Object.keys(storedDays)
+          .map((key) => Number(key))
+          .filter((day) => Number.isInteger(day) && day >= 1);
+        const inferredDayCount = Math.min(14, Math.max(3, ...savedDayKeys));
+        appState.dayCount = Number.isInteger(storedDayCount) && storedDayCount >= 1 && storedDayCount <= 14
+          ? storedDayCount
+          : inferredDayCount;
+
+        appState.days = {};
+        getDayNumbers().forEach((day) => {
+          const source = storedDays[day] && typeof storedDays[day] === 'object' ? storedDays[day] : {};
+          appState.days[day] = {
+            pocket: Array.isArray(source.pocket) ? source.pocket.map(normalizeStoredItem).filter(Boolean) : [],
+            itinerary: Array.isArray(source.itinerary) ? source.itinerary.map(normalizeStoredItem).filter(Boolean) : []
+          };
+        });
+
+        if (data.budget && typeof data.budget === 'object') {
+          const total = Number(data.budget.total);
+          appState.budget.total = Number.isFinite(total) ? Math.max(0, Math.round(total)) : DEFAULT_BUDGET.total;
+          BUDGET_CATEGORIES.forEach((category) => {
+            const value = Number(data.budget.categories?.[category]);
+            appState.budget.categories[category] = Number.isFinite(value)
+              ? Math.max(0, Math.round(value))
+              : DEFAULT_BUDGET.categories[category];
+          });
+        }
+
+        appState.rainMode = Boolean(data.rainMode);
+        if (ROUTE_MODES[data.routeMode]) appState.routeMode = data.routeMode;
+        const storedCurrentDay = Number(data.currentDay);
+        if (Number.isInteger(storedCurrentDay) && storedCurrentDay >= 1 && storedCurrentDay <= appState.dayCount) {
+          appState.currentDay = storedCurrentDay;
+        }
+        if (['itinerary', 'backup', 'budget'].includes(data.currentTab)) appState.currentTab = data.currentTab;
+        return true;
+      } catch (err) {
+        console.warn('讀取本機資料失敗', err);
+        return false;
+      }
+    }
+
+    /* 將目前行程、預算與設定寫入 localStorage */
+    function saveState() {
+      try {
+        const rainToggle = document.getElementById('rainModeToggle');
+        if (rainToggle) appState.rainMode = rainToggle.checked;
+        const payload = {
+          version: 1,
+          savedAt: new Date().toISOString(),
+          currentDay: appState.currentDay,
+          dayCount: appState.dayCount,
+          currentTab: appState.currentTab,
+          rainMode: appState.rainMode,
+          routeMode: appState.routeMode,
+          budget: appState.budget,
+          days: appState.days
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (err) {
+        console.warn('本機儲存失敗', err);
+        if (!appState.storageWarned) {
+          appState.storageWarned = true;
+          showToast('瀏覽器未允許自動存檔，重新整理後資料可能消失');
+        }
+      }
+    }
+
+    /* 計算總預算、總花費、分類花費與每日小計 */
+    function calculateBudget() {
+      const items = getAllItineraryItems();
+      const totalBudget = Math.max(0, Math.round(Number(appState.budget.total) || 0));
+      const totalSpent = items.reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
+
+      const categoryStats = {};
+      BUDGET_CATEGORIES.forEach((category) => {
+        const budget = Math.max(0, Math.round(Number(appState.budget.categories[category]) || 0));
+        const spent = items
+          .filter((item) => item.category === category)
+          .reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
+        categoryStats[category] = {
+          budget,
+          spent,
+          remaining: budget - spent,
+          percent: budget > 0 ? (spent / budget) * 100 : 0,
+          isOver: budget > 0 && spent > budget
+        };
+      });
+
+      const dayStats = getDayNumbers().map((day) => ({
+        day,
+        count: appState.days[day].itinerary.length,
+        spent: appState.days[day].itinerary.reduce((sum, item) => sum + (Number(item.cost) || 0), 0)
+      }));
+
+      return {
+        totalBudget,
+        totalSpent,
+        remaining: totalBudget - totalSpent,
+        percent: totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0,
+        isOver: totalBudget > 0 && totalSpent > totalBudget,
+        categoryStats,
+        dayStats
+      };
+    }
+
+    /* 建立分類額度輸入列（只建立一次，避免輸入時焦點跳掉） */
+    function renderBudgetCategoryInputs() {
+      const list = document.getElementById('budgetCategoryList');
+      if (!list) return;
+      list.innerHTML = BUDGET_CATEGORIES.map((category) => `
+        <div class="rounded-lg border border-slate-200 p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-medium text-slate-800 text-sm">${category}</span>
+              <span id="catBadge-${category}" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">正常</span>
+            </div>
+            <label class="flex items-center gap-1 text-sm text-slate-500">
+              額度 NT$
+              <input id="catBudget-${category}" data-category="${category}" aria-label="${category}預算額度" type="number" min="0" step="100" inputmode="numeric" class="w-24 min-h-[40px] rounded-lg border border-slate-300 px-2 py-1 text-right focus:outline-none focus:ring-2 focus:ring-primary-300">
+            </label>
+          </div>
+          <div class="mt-2">
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div id="catBar-${category}" class="h-full bg-primary-500 rounded-full transition-all" style="width: 0%;"></div>
+            </div>
+            <p id="catText-${category}" class="text-xs text-slate-500 mt-1">已花費 NT$ 0／剩餘 NT$ 0</p>
+          </div>
+        </div>
+      `).join('');
+      BUDGET_CATEGORIES.forEach((category) => {
+        const input = document.getElementById(`catBudget-${category}`);
+        if (input) input.value = String(appState.budget.categories[category] || 0);
+      });
+    }
+
+    /* 更新預算摘要與分類、每日花費顯示 */
+    function updateBudgetPreview() {
+      const summary = calculateBudget();
+      const percentText = `${Math.round(summary.percent)}%`;
+
+      document.getElementById('totalBudgetText').textContent = formatMoney(summary.totalBudget);
+      document.getElementById('totalSpentText').textContent = formatMoney(summary.totalSpent);
+      document.getElementById('remainingBudgetText').textContent = formatMoney(summary.remaining);
+      document.getElementById('remainingBudgetText').className = `font-bold text-lg ${summary.isOver ? 'text-red-600' : 'text-emerald-600'}`;
+      document.getElementById('budgetPercentLabel').textContent = percentText;
+      document.getElementById('budgetPercentLabel').className = `font-semibold ${summary.isOver ? 'text-red-600' : 'text-primary-700'}`;
+
+      const bar = document.getElementById('budgetProgressBar');
+      bar.style.width = `${Math.min(summary.percent, 100)}%`;
+      bar.className = `h-full rounded-full transition-all ${summary.isOver ? 'bg-red-500' : 'bg-primary-500'}`;
+
+      const warning = document.getElementById('budgetWarning');
+      if (summary.isOver) {
+        warning.textContent = `已超出預算 ${formatMoney(summary.totalSpent - summary.totalBudget)}`;
+        warning.className = 'mt-2 text-sm font-semibold text-red-600';
+        if (!appState.budgetOverNotified) {
+          showToast('已超出預算上限');
+          appState.budgetOverNotified = true;
+        }
+      } else {
+        warning.textContent = summary.totalBudget > 0 ? '目前花費在預算範圍內。' : '尚未設定總預算。';
+        warning.className = 'mt-2 text-sm text-slate-500';
+        appState.budgetOverNotified = false;
+      }
+
+      BUDGET_CATEGORIES.forEach((category) => {
+        const stat = summary.categoryStats[category];
+        const badge = document.getElementById(`catBadge-${category}`);
+        const catBar = document.getElementById(`catBar-${category}`);
+        const text = document.getElementById(`catText-${category}`);
+        if (!badge || !catBar || !text) return;
+
+        catBar.style.width = `${Math.min(stat.percent, 100)}%`;
+        catBar.className = `h-full rounded-full transition-all ${stat.isOver ? 'bg-red-500' : 'bg-primary-500'}`;
+        text.textContent = `已花費 ${formatMoney(stat.spent)}／剩餘 ${formatMoney(stat.remaining)}`;
+        text.className = `text-xs mt-1 ${stat.isOver ? 'text-red-600 font-medium' : 'text-slate-500'}`;
+
+        if (stat.isOver) {
+          badge.textContent = '超支';
+          badge.className = 'px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-xs font-medium';
+        } else if (stat.budget === 0) {
+          badge.textContent = '未設定';
+          badge.className = 'px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-medium';
+        } else {
+          badge.textContent = '正常';
+          badge.className = 'px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium';
+        }
+      });
+
+      const dailyList = document.getElementById('dailySpentList');
+      if (dailyList) {
+        dailyList.innerHTML = summary.dayStats.map(({ day, count, spent }) => `
+          <div class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${day === appState.currentDay ? 'border-primary-200 bg-primary-50' : 'border-slate-200 bg-slate-50'}">
+            <span class="font-medium text-slate-700">Day ${day}${day === appState.currentDay ? '（目前）' : ''}</span>
+            <span class="text-slate-600">${count} 個行程・<span class="font-semibold text-slate-900">${formatMoney(spent)}</span></span>
+          </div>
+        `).join('');
+      }
+    }
+
+    /* 計算兩點距離（公尺），用於推薦最近備案 */
+    function getDistanceMeters(a, b) {
+      const toRad = (d) => d * Math.PI / 180;
+      const R = 6371000;
+      const dLat = toRad(b.lat - a.lat);
+      const dLng = toRad(b.lng - a.lng);
+      const lat1 = toRad(a.lat);
+      const lat2 = toRad(b.lat);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+
+    /* 找出距離目標最近的備案地點 */
+    function findNearest(target, candidates) {
+      let best = null;
+      let bestDist = Infinity;
+      candidates.forEach((c) => {
+        const d = getDistanceMeters(target, c);
+        if (d < bestDist) { bestDist = d; best = c; }
+      });
+      return best ? { ...best, distance: bestDist } : null;
+    }
+
+    /* 取得內建建議清單（名稱開頭符合者優先） */
+    function getLocalSuggestions(query) {
+      const q = query.trim().toLowerCase();
+      const all = [...DEMO_DB.landmarks, ...DEMO_DB.indoor, ...DEMO_DB.food, ...DEMO_DB.outdoor];
+      const seen = new Set();
+      const unique = all.filter((p) => {
+        const key = p.name;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const filtered = q ? unique.filter((p) => p.name.toLowerCase().includes(q)) : unique.slice(0, 6);
+      filtered.sort((a, b) => {
+        const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+        const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+        return aStarts - bStarts || a.name.length - b.name.length;
+      });
+      return filtered.slice(0, 6).map((p) => ({
+        ...p,
+        subtitle: '內建示範景點',
+        source: 'local'
+      }));
+    }
+
+    /* 將 OSM 標籤轉為應用分類 */
+    function mapOsmToCategory(tags) {
+      const key = tags.osm_key;
+      const value = tags.osm_value;
+      if (key === 'amenity' && ['restaurant', 'cafe', 'fast_food', 'food_court', 'bar', 'pub', 'ice_cream', 'marketplace'].includes(value)) {
+        return { category: '餐飲', type: '室內' };
+      }
+      if (key === 'tourism' && ['hotel', 'hostel', 'guest_house', 'motel'].includes(value)) {
+        return { category: '住宿', type: '室內' };
+      }
+      if (key === 'railway' || key === 'public_transport' || (key === 'highway' && value === 'bus_stop')) {
+        return { category: '交通', type: '室內' };
+      }
+      if (key === 'leisure' && ['park', 'garden', 'playground', 'nature_reserve', 'pitch'].includes(value)) {
+        return { category: '景點', type: '戶外' };
+      }
+      if (key === 'amenity' && ['university', 'college', 'school'].includes(value)) {
+        return { category: '景點', type: '戶外' };
+      }
+      if (key === 'place') {
+        return { category: '其他', type: '戶外' };
+      }
+      if (key === 'tourism' || key === 'historic') {
+        return { category: '景點', type: '室內' };
+      }
+      return { category: '其他', type: '室內' };
+    }
+
+    /* 將 OSM 類型代碼轉為易讀的中文說明 */
+    function describeOsmValue(tags) {
+      const labels = {
+        marketplace: '市場',
+        restaurant: '餐廳',
+        cafe: '咖啡店',
+        fast_food: '小吃',
+        food_court: '美食街',
+        bar: '酒吧',
+        pub: '餐酒館',
+        ice_cream: '冰品',
+        hotel: '飯店',
+        hostel: '青年旅館',
+        guest_house: '民宿',
+        motel: '汽車旅館',
+        bus_stop: '公車站',
+        station: '車站',
+        train_station: '火車站',
+        park: '公園',
+        garden: '花園',
+        playground: '遊戲場',
+        nature_reserve: '自然保護區',
+        attraction: '景點',
+        museum: '博物館',
+        gallery: '藝廊',
+        artwork: '公共藝術',
+        viewpoint: '觀景點',
+        university: '大學',
+        college: '學院',
+        school: '學校',
+        library: '圖書館',
+        place_of_worship: '宗教場所',
+        temple: '寺廟',
+        shrine: '廟宇',
+        hospital: '醫院',
+        clinic: '診所',
+        mall: '購物中心',
+        department_store: '百貨公司',
+        supermarket: '超市',
+        convenience: '便利商店',
+        hamlet: '聚落',
+        village: '社區',
+        neighbourhood: '社區',
+        suburb: '區域'
+      };
+      return labels[tags.osm_value] || '';
+    }
+
+    /* 過濾掉道路、門牌等不適合當景點建議的 OSM 結果 */
+    function isUsefulOsmFeature(tags) {
+      const key = tags.osm_key;
+      const value = tags.osm_value;
+      if (key === 'highway' && value !== 'bus_stop') return false;
+      if (key === 'boundary' || key === 'administrative') return false;
+      if (key === 'building' || key === 'residential' || key === 'landuse' || key === 'waterway') return false;
+      if (key === 'place' && ['house', 'houses', 'locality', 'isolated_dwelling', 'farm', 'allotments', 'city', 'county', 'state', 'country'].includes(value)) return false;
+      return true;
+    }
+
+    /* OSM 結果排序：名稱開頭符合、POI 類型優先、距離較近優先 */
+    function sortOsmSuggestions(items, query) {
+      const poiKeys = ['amenity', 'tourism', 'leisure', 'shop', 'railway', 'public_transport', 'historic'];
+      const q = query.trim().toLowerCase();
+      return items.sort((a, b) => {
+        const aStart = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+        const bStart = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+        const aPoi = poiKeys.includes(a.osmKey) ? 0 : 1;
+        const bPoi = poiKeys.includes(b.osmKey) ? 0 : 1;
+        const aDist = getDistanceMeters(a, { lat: 24.1477, lng: 120.6736 });
+        const bDist = getDistanceMeters(b, { lat: 24.1477, lng: 120.6736 });
+        return aStart - bStart || aPoi - bPoi || aDist - bDist;
+      });
+    }
+
+    /* 將 Photon 回傳結果轉為建議格式 */
+    function normalizePhotonFeature(feature, query) {
+      const p = feature.properties || {};
+      if (!isUsefulOsmFeature(p)) return null;
+      if (p.countrycode && p.countrycode !== 'TW') return null;
+      const coords = feature.geometry?.coordinates || [];
+      const lng = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      const name = (p.name || p.street || p.city || p.district || query || '').trim().slice(0, 60);
+      if (!name) return null;
+      const area = [p.city, p.district, p.street].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join('・');
+      const kind = describeOsmValue(p);
+      const mapped = mapOsmToCategory(p);
+      return {
+        name,
+        lat,
+        lng,
+        category: mapped.category,
+        type: mapped.type,
+        cost: 0,
+        subtitle: [area, kind].filter(Boolean).join('・') || 'OpenStreetMap 搜尋結果',
+        source: 'osm',
+        osmKey: p.osm_key
+      };
+    }
+
+    /* 使用 Photon 搜尋地點建議（OpenStreetMap 資料，免 API Key） */
+    async function searchPhoton(query, seq) {
+      if (appState.searchAbort) appState.searchAbort.abort();
+      const controller = new AbortController();
+      appState.searchAbort = controller;
+      // 放大 limit 才能找到「水湳市場」這類被較早結果擠掉的關鍵字景點
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=40&lat=24.1477&lon=120.6736&zoom=11`;
+      try {
+        const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('photon failed');
+        const data = await res.json();
+        if (seq !== appState.searchSeq) return [];
+        const items = (data.features || [])
+          .map((f) => normalizePhotonFeature(f, query))
+          .filter(Boolean);
+        return sortOsmSuggestions(dedupeNearby(items), query).slice(0, 8);
+      } catch (err) {
+        if (err.name === 'AbortError') return [];
+        return [];
+      }
+    }
+
+    /* 使用 Nominatim 作為備援搜尋 */
+    async function searchNominatim(query, seq) {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&accept-language=zh-TW&countrycodes=tw&viewbox=120.45,24.40,120.85,23.95&bounded=0&q=${encodeURIComponent(query)}`;
+      try {
+        const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('nominatim failed');
+        const data = await res.json();
+        if (seq !== appState.searchSeq) return [];
+        return data.map((item) => {
+          const addr = item.address || {};
+          const name = (item.name || (item.display_name || '').split(',')[0] || query).trim().slice(0, 60);
+          const area = [addr.city || addr.town || addr.county, addr.suburb || addr.city_district || addr.town].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join('・');
+          return {
+            name,
+            lat: Number(item.lat),
+            lng: Number(item.lon),
+            category: '其他',
+            type: '室內',
+            cost: 0,
+            subtitle: area ? `${area}・${item.type || ''}`.replace(/・$/, '') : 'OpenStreetMap 搜尋結果',
+            source: 'osm'
+          };
+        }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      } catch (err) {
+        return [];
+      }
+    }
+
+    /* 搜尋地點：優先 Photon，必要時用 Nominatim 備援 */
+    async function searchPlaces(query, seq) {
+      const photon = await searchPhoton(query, seq);
+      if (seq !== appState.searchSeq) return [];
+      if (photon.length >= 3) return photon;
+      const nominatim = await searchNominatim(query, seq);
+      if (seq !== appState.searchSeq) return [];
+      return dedupeNearby([...photon, ...nominatim]);
+    }
+
+    /* 移除名稱相同且位置相近的重複建議 */
+    function dedupeNearby(items) {
+      const result = [];
+      items.forEach((item) => {
+        const dup = result.find((r) => r.name === item.name && getDistanceMeters(r, item) < 80);
+        if (!dup) result.push(item);
+      });
+      return result;
+    }
+
+    /* 渲染地點建議清單 */
+    function renderPlaceSuggestions(localItems, osmItems, loading) {
+      const box = document.getElementById('placeSuggestions');
+      const parts = [];
+      if (localItems.length) {
+        parts.push('<div class="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50">建議地點</div>');
+        localItems.forEach((p, i) => {
+          parts.push(`<button type="button" class="suggestion-item w-full text-left px-3 py-2 hover:bg-primary-50 border-t border-slate-100" data-source="local" data-idx="${i}">
+            <div class="font-medium text-slate-800 text-sm">${escapeHtml(p.name)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(p.category)}・${escapeHtml(p.type)}・${escapeHtml(p.subtitle || '內建示範景點')}</div>
+          </button>`);
+        });
+      }
+      if (loading) {
+        parts.push('<div class="px-3 py-2 text-xs text-slate-500 border-t border-slate-100">搜尋地圖中...</div>');
+      } else if (osmItems.length) {
+        parts.push('<div class="px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-t border-slate-100">地圖搜尋結果</div>');
+        osmItems.forEach((p, i) => {
+          parts.push(`<button type="button" class="suggestion-item w-full text-left px-3 py-2 hover:bg-primary-50 border-t border-slate-100" data-source="osm" data-idx="${i}">
+            <div class="font-medium text-slate-800 text-sm">${escapeHtml(p.name)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(p.category)}・${escapeHtml(p.type)}・${escapeHtml(p.subtitle || 'OpenStreetMap 搜尋結果')}</div>
+          </button>`);
+        });
+      }
+      if (!parts.length && !loading) {
+        box.innerHTML = '<div class="px-3 py-3 text-sm text-slate-500">沒有找到建議，可直接輸入自訂名稱後從地圖選取位置。</div>';
+        box.classList.remove('hidden');
+        return;
+      }
+      box.innerHTML = parts.join('');
+      box.classList.remove('hidden');
+      box._localItems = localItems;
+      box._osmItems = osmItems;
+    }
+
+    /* 隱藏地點建議 */
+    function hidePlaceSuggestions() {
+      const box = document.getElementById('placeSuggestions');
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      box._localItems = [];
+      box._osmItems = [];
+    }
+
+    /* 在地圖上顯示暫時的預覽標記 */
+    function showPreviewMarker(lat, lng, name) {
+      if (!appState.map) return;
+      clearPreviewMarker();
+      appState.previewMarker = L.circleMarker([lat, lng], {
+        radius: 10,
+        color: '#b45309',
+        weight: 3,
+        fillColor: '#f59e0b',
+        fillOpacity: 0.9
+      }).addTo(appState.map);
+      appState.previewMarker.bindPopup(`<strong>${escapeHtml(name || '選取位置')}</strong>`).openPopup();
+      appState.map.flyTo([lat, lng], Math.max(appState.map.getZoom(), 15), { duration: 0.6 });
+    }
+
+    /* 清除預覽標記 */
+    function clearPreviewMarker() {
+      if (appState.previewMarker && appState.map) {
+        appState.map.removeLayer(appState.previewMarker);
+        appState.previewMarker = null;
+      }
+    }
+
+    /* 套用選取的建議地點 */
+    function applySuggestion(item) {
+      document.getElementById('placeNameInput').value = item.name;
+      document.getElementById('placeCategoryInput').value = item.category || '其他';
+      document.getElementById('placeTypeInput').value = item.type || '室內';
+      document.getElementById('placeCostInput').value = String(item.cost ?? 0);
+      // 備註一律預設空白，讓使用者自行填寫
+      document.getElementById('placeNoteInput').value = '';
+      if (typeof item.lat === 'number' && typeof item.lng === 'number') {
+        appState.pendingLatLng = { lat: item.lat, lng: item.lng };
+        document.getElementById('placeCoordText').textContent = `已選取：${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}`;
+        document.getElementById('pickLocationBtn').textContent = '重新選取';
+        showPreviewMarker(item.lat, item.lng, item.name);
+      }
+      hidePlaceSuggestions();
+      clearPlaceFormErrors();
+      showToast('已在地圖標記選取地點');
+    }
+
+    /* 處理地點名稱輸入，顯示內建與 OSM 建議 */
+    function handlePlaceNameInput() {
+      const q = document.getElementById('placeNameInput').value.trim();
+      clearPlaceFormErrors();
+      if (appState.searchTimer) clearTimeout(appState.searchTimer);
+      const localItems = getLocalSuggestions(q);
+      renderPlaceSuggestions(localItems, [], q.length >= 2);
+      if (q.length < 2) return;
+      const seq = ++appState.searchSeq;
+      appState.searchTimer = setTimeout(async () => {
+        const osmItems = await searchPlaces(q, seq);
+        if (seq !== appState.searchSeq) return;
+        renderPlaceSuggestions(getLocalSuggestions(document.getElementById('placeNameInput').value.trim()), osmItems, false);
+      }, 450);
+    }
+
+    /* 初始化 Leaflet 地圖，預設中心點設為台中市 */
+    function initMap() {
+      const taichungCenter = [24.147736, 120.673648];
+      appState.map = L.map('map', { zoomControl: true, tap: true }).setView(taichungCenter, 13);
+      L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 貢獻者'
+      }).addTo(appState.map);
+      appState.markersLayer = L.layerGroup().addTo(appState.map);
+
+      // 地圖點擊僅用於「新增地點」視窗中的選取位置
+      appState.map.on('click', (e) => {
+        if (!appState.pickingLocation) return;
+        appState.pendingLatLng = e.latlng;
+        appState.pickingLocation = false;
+        document.getElementById('placeCoordText').textContent = `已選取：${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+        document.getElementById('pickLocationBtn').textContent = '重新選取';
+        showPreviewMarker(e.latlng.lat, e.latlng.lng, document.getElementById('placeNameInput').value.trim() || '選取位置');
+        document.getElementById('addPlaceModal').classList.remove('hidden');
+        document.getElementById('addPlaceModal').classList.add('flex');
+        showToast('已選取地圖位置');
+      });
+    }
+
+    /* 清除新增地點表單錯誤訊息 */
+    function clearPlaceFormErrors() {
+      ['placeNameError', 'placeTimeError', 'placeCostError'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = '';
+        el.classList.add('hidden');
+      });
+      ['placeNameInput', 'placeTimeInput', 'placeCostInput'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('border-red-400');
+      });
+    }
+
+    /* 設定欄位錯誤訊息 */
+    function setFieldError(inputId, errorId, message) {
+      const input = document.getElementById(inputId);
+      const error = document.getElementById(errorId);
+      if (input) input.classList.add('border-red-400');
+      if (error) { error.textContent = message; error.classList.remove('hidden'); }
+    }
+
+    /* 開啟新增地點視窗 */
+    function openAddPlaceModal() {
+      appState.pendingLatLng = null;
+      appState.pickingLocation = false;
+      document.getElementById('placeNameInput').value = '';
+      document.getElementById('placeTimeInput').value = '09:00';
+      document.getElementById('placeCategoryInput').value = '景點';
+      document.getElementById('placeTargetInput').value = 'itinerary';
+      document.getElementById('placeTypeInput').value = '室內';
+      document.getElementById('placeCostInput').value = '0';
+      document.getElementById('placeNoteInput').value = '';
+      document.getElementById('placeCoordText').textContent = '尚未選取位置（加入行程時需選取）';
+      document.getElementById('pickLocationBtn').textContent = '從地圖選取';
+      clearPlaceFormErrors();
+      hidePlaceSuggestions();
+      document.getElementById('addPlaceModal').classList.remove('hidden');
+      document.getElementById('addPlaceModal').classList.add('flex');
+      setTimeout(() => document.getElementById('placeNameInput').focus(), 50);
+    }
+
+    /* 關閉新增地點視窗 */
+    function closeAddPlaceModal() {
+      document.getElementById('addPlaceModal').classList.add('hidden');
+      document.getElementById('addPlaceModal').classList.remove('flex');
+      appState.pendingLatLng = null;
+      appState.pickingLocation = false;
+      clearPreviewMarker();
+      hidePlaceSuggestions();
+    }
+
+    /* 進入地圖選點模式 */
+    function startPickLocation() {
+      appState.pickingLocation = true;
+      document.getElementById('addPlaceModal').classList.add('hidden');
+      document.getElementById('addPlaceModal').classList.remove('flex');
+      showToast('請在地圖上點選位置');
+    }
+
+    /* 驗證新增地點表單，回傳驗證結果與清理後資料 */
+    function validatePlaceForm() {
+      clearPlaceFormErrors();
+      const name = document.getElementById('placeNameInput').value.trim();
+      const time = document.getElementById('placeTimeInput').value;
+      const category = document.getElementById('placeCategoryInput').value;
+      const target = document.getElementById('placeTargetInput').value;
+      const placeType = document.getElementById('placeTypeInput').value;
+      const rawCost = document.getElementById('placeCostInput').value;
+      const cost = Number(rawCost);
+      const note = document.getElementById('placeNoteInput').value.trim();
+      let valid = true;
+
+      if (!name) { setFieldError('placeNameInput', 'placeNameError', '請輸入地點名稱'); valid = false; }
+      else if (name.length < 2) { setFieldError('placeNameInput', 'placeNameError', '地點名稱至少 2 個字'); valid = false; }
+      else if (name.length > 60) { setFieldError('placeNameInput', 'placeNameError', '地點名稱最多 60 個字'); valid = false; }
+
+      if (!time || !/^\d{2}:\d{2}$/.test(time)) { setFieldError('placeTimeInput', 'placeTimeError', '請輸入有效時間'); valid = false; }
+
+      if (rawCost === '' || !Number.isFinite(cost) || !Number.isInteger(cost) || cost < 0 || cost > 100000) {
+        setFieldError('placeCostInput', 'placeCostError', '請輸入 0 到 100000 的整數金額'); valid = false;
+      }
+
+      if (target === 'itinerary' && !appState.pendingLatLng) {
+        showToast('請先從地圖選取位置'); valid = false;
+      }
+
+      return { valid, data: { name, time, category, target, placeType, cost: Math.max(0, cost || 0), note } };
+    }
+
+    /* 新增地點到口袋名單或當日行程 */
+    function addPlaceFromModal() {
+      const { valid, data } = validatePlaceForm();
+      if (!valid) return;
+
+      const dayData = getCurrentDayData();
+      const allItems = [...dayData.pocket, ...dayData.itinerary];
+      const duplicateName = allItems.find((i) => i.name === data.name);
+      if (duplicateName) {
+        if (!confirm(`「${data.name}」已存在於 Day ${appState.currentDay}，仍要新增嗎？`)) return;
+      }
+
+      if (data.target === 'itinerary') {
+        const sameTime = dayData.itinerary.find((i) => i.time === data.time);
+        if (sameTime) {
+          if (!confirm(`同一時間已有「${sameTime.name}」，仍要新增嗎？`)) return;
+        }
+        if (appState.pendingLatLng) {
+          const nearby = dayData.itinerary.find((i) => typeof i.lat === 'number' && getDistanceMeters(appState.pendingLatLng, i) < 30);
+          if (nearby) {
+            if (!confirm(`此位置與「${nearby.name}」非常接近，仍要新增嗎？`)) return;
+          }
+        }
+      }
+
+      const item = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        name: data.name, time: data.time, category: data.category, placeType: data.placeType, cost: data.cost, note: data.note,
+        lat: appState.pendingLatLng ? appState.pendingLatLng.lat : null,
+        lng: appState.pendingLatLng ? appState.pendingLatLng.lng : null
+      };
+
+      if (data.target === 'pocket') {
+        dayData.pocket.push(item);
+        closeAddPlaceModal();
+        renderAll();
+        saveState();
+        showToast('已加入口袋名單');
+      } else {
+        dayData.itinerary.push(item);
+        sortCurrentItems();
+        closeAddPlaceModal();
+        renderAll();
+        saveState();
+        if (typeof item.lat === 'number' && typeof item.lng === 'number') {
+          appState.map.flyTo([item.lat, item.lng], 15, { duration: 0.6 });
+        }
+        showToast('已加入行程');
+      }
+    }
+
+    /* 刪除指定項目（口袋名單或行程） */
+    function removeItem(id, type) {
+      const dayData = getCurrentDayData();
+      const list = type === 'pocket' ? dayData.pocket : dayData.itinerary;
+      const idx = list.findIndex((i) => i.id === id);
+      if (idx >= 0) {
+        list.splice(idx, 1);
+        renderAll();
+        saveState();
+        showToast('已刪除地點');
+      }
+    }
+
+    /* 將口袋名單項目移入當日行程（需選取時間與地圖位置） */
+    function movePocketToItinerary(id) {
+      const dayData = getCurrentDayData();
+      const idx = dayData.pocket.findIndex((i) => i.id === id);
+      if (idx < 0) return;
+      const item = dayData.pocket[idx];
+
+      if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) {
+        showToast('此地點沒有座標，請用「新增地點」重新加入行程');
+        return;
+      }
+
+      const time = window.prompt(`請輸入「${item.name}」要加入行程的時間（HH:MM）`, item.time || '09:00');
+      if (time === null) return;
+      const trimmedTime = time.trim();
+      if (!/^\d{2}:\d{2}$/.test(trimmedTime)) {
+        showToast('時間格式不正確，請輸入 HH:MM');
+        return;
+      }
+
+      const sameTime = dayData.itinerary.find((i) => i.time === trimmedTime);
+      if (sameTime && !confirm(`同一時間已有「${sameTime.name}」，仍要加入嗎？`)) return;
+
+      const nearby = dayData.itinerary.find((i) => Number.isFinite(i.lat) && getDistanceMeters(item, i) < 30);
+      if (nearby && !confirm(`此位置與「${nearby.name}」非常接近，仍要加入嗎？`)) return;
+
+      const itineraryItem = {
+        ...item,
+        time: trimmedTime,
+        lat: Number(item.lat),
+        lng: Number(item.lng)
+      };
+      dayData.pocket.splice(idx, 1);
+      dayData.itinerary.push(itineraryItem);
+      sortCurrentItems();
+      renderAll();
+      saveState();
+      if (Number.isFinite(itineraryItem.lat) && Number.isFinite(itineraryItem.lng)) {
+        appState.map.flyTo([itineraryItem.lat, itineraryItem.lng], 15, { duration: 0.6 });
+      }
+      showToast('已加入當日行程');
+    }
+
+    /* 切換右側分頁內容 */
+    function switchTab(tabName) {
+      appState.currentTab = tabName;
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        const isActive = btn.dataset.tab === tabName;
+        btn.classList.toggle('bg-primary-500', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('border-primary-500', isActive);
+        btn.classList.toggle('bg-white', !isActive);
+        btn.classList.toggle('text-slate-700', !isActive);
+        btn.classList.toggle('border-slate-300', !isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        const isActive = panel.dataset.tabPanel === tabName;
+        panel.hidden = !isActive;
+      });
+      saveState();
+    }
+
+    /* 依目前天數與分類渲染口袋名單、行程、地圖標記、預算與路線 */
+    function renderAll() {
+      sortCurrentItems();
+      renderPocketList();
+      renderItineraryList();
+      renderMapLayers();
+      updateBudgetPreview();
+      updateRainModePreview();
+    }
+
+    /* 渲染口袋名單 */
+    function renderPocketList() {
+      const list = document.getElementById('pocketList');
+      const items = getCurrentDayData().pocket;
+      const filtered = appState.selectedCategory === '全部' ? items : items.filter((i) => i.category === appState.selectedCategory);
+      if (filtered.length === 0) {
+        list.innerHTML = '<li class="text-sm text-slate-500 bg-white border border-dashed border-slate-300 rounded-lg px-3 py-4 text-center">尚無地點</li>';
+        return;
+      }
+      list.innerHTML = filtered.map((item) => `
+        <li class="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 py-3">
+          <div class="min-w-0">
+            <p class="font-medium text-slate-800 truncate">${escapeHtml(item.name)}</p>
+            <p class="text-xs text-slate-500">${escapeHtml(item.category)}${item.note ? `｜${escapeHtml(item.note)}` : ''}</p>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            <button type="button" class="pocket-to-itinerary-btn min-h-[40px] px-3 rounded-lg text-sm text-primary-700 hover:bg-primary-50" data-id="${item.id}">加入行程</button>
+            <button type="button" class="remove-item-btn min-h-[40px] px-3 rounded-lg text-sm text-red-600 hover:bg-red-50" data-id="${item.id}" data-type="pocket">刪除</button>
+          </div>
+        </li>
+      `).join('');
+    }
+
+    /* 渲染當日行程清單 */
+    function renderItineraryList() {
+      const list = document.getElementById('itineraryList');
+      const badge = document.getElementById('itineraryDayBadge');
+      if (badge) badge.textContent = `Day ${appState.currentDay}`;
+      const items = getCurrentItems();
+      const daySpent = items.reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
+      const daySpentEl = document.getElementById('itineraryDaySpent');
+      if (daySpentEl) daySpentEl.textContent = `今日小計 ${formatMoney(daySpent)}`;
+      if (items.length === 0) {
+        list.innerHTML = '<li class="text-sm text-slate-500 bg-white border border-dashed border-slate-300 rounded-lg px-3 py-4 text-center">尚無行程</li>';
+        return;
+      }
+      list.innerHTML = items.map((item, index) => `
+        <li class="flex gap-3">
+          <div class="flex flex-col items-center">
+            <span class="w-8 h-8 rounded-full bg-primary-600 text-white text-sm font-bold flex items-center justify-center">${index + 1}</span>
+            ${index < items.length - 1 ? '<span class="w-px flex-1 bg-primary-200 mt-1"></span>' : ''}
+          </div>
+          <div class="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="font-medium">${item.time}｜${escapeHtml(item.name)}</p>
+                <p class="text-xs text-slate-500 mt-1">${escapeHtml(item.placeType || '室內')}・${escapeHtml(item.category)}${item.note ? `・${escapeHtml(item.note)}` : ''}・NT$ ${item.cost.toLocaleString('zh-TW')}</p>
+              </div>
+              <button type="button" class="remove-item-btn shrink-0 min-h-[36px] px-2 rounded-lg text-sm text-red-600 hover:bg-red-50" data-id="${item.id}" data-type="itinerary">刪除</button>
+            </div>
+          </div>
+        </li>
+      `).join('');
+    }
+
+    /* 將公尺轉為易讀距離 */
+    function formatDistance(meters) {
+      const value = Number(meters);
+      if (!Number.isFinite(value)) return '--';
+      return value >= 1000 ? `${(value / 1000).toFixed(1)} 公里` : `${Math.round(value)} 公尺`;
+    }
+
+    /* 將秒數轉為易讀時間 */
+    function formatDuration(seconds) {
+      const value = Number(seconds);
+      if (!Number.isFinite(value)) return '--';
+      const minutes = Math.max(1, Math.round(value / 60));
+      if (minutes < 60) return `${minutes} 分鐘`;
+      const hours = Math.floor(minutes / 60);
+      const rest = minutes % 60;
+      return rest ? `${hours} 小時 ${rest} 分鐘` : `${hours} 小時`;
+    }
+
+    /* 更新路線方式按鈕樣式 */
+    function renderRouteModeButtons() {
+      document.querySelectorAll('.route-mode-btn').forEach((btn) => {
+        const isActive = btn.dataset.mode === appState.routeMode;
+        btn.classList.toggle('bg-primary-600', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('text-slate-600', !isActive);
+      });
+    }
+
+    /* 設定路線交通方式並重新規劃 */
+    function setRouteMode(mode) {
+      if (!ROUTE_MODES[mode]) return;
+      if (appState.routeMode === mode) {
+        updateRouteLine();
+        return;
+      }
+      appState.routeMode = mode;
+      renderRouteModeButtons();
+      updateRouteLine();
+      saveState();
+    }
+
+    /* 清除地圖上的路線圖層 */
+    function clearRouteLine() {
+      if (appState.routeLine && appState.map) {
+        appState.map.removeLayer(appState.routeLine);
+      }
+      appState.routeLine = null;
+    }
+
+    /* 依目前行程順序向 OSRM 要求道路路線，失敗時退回直線連接 */
+    async function updateRouteLine() {
+      if (!appState.map) return;
+      const seq = ++appState.routeSeq;
+      if (appState.routeAbort) appState.routeAbort.abort();
+      clearRouteLine();
+      const summary = document.getElementById('routeSummary');
+      const items = getCurrentItems().filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
+      const mode = ROUTE_MODES[appState.routeMode] || ROUTE_MODES.driving;
+
+      if (items.length < 2) {
+        if (summary) {
+          summary.textContent = items.length === 1
+            ? '再加入 1 個行程即可規劃路線。'
+            : '加入 2 個以上行程後，會自動規劃路線。';
+        }
+        return;
+      }
+
+      const controller = new AbortController();
+      appState.routeAbort = controller;
+      if (summary) summary.textContent = '正在規劃路線...';
+
+      const coordinates = items.map((item) => `${item.lng},${item.lat}`).join(';');
+      const url = `${mode.endpoint}/${coordinates}?overview=full&geometries=geojson&steps=false`;
+
+      try {
+        const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('route failed');
+        const data = await res.json();
+        if (seq !== appState.routeSeq) return;
+        const route = data.routes && data.routes[0];
+        if (data.code !== 'Ok' || !route) throw new Error('no route');
+
+        const latlngs = (route.geometry?.coordinates || []).map(([lng, lat]) => [lat, lng]);
+        if (latlngs.length < 2) throw new Error('empty route');
+
+        appState.routeLine = L.polyline(latlngs, {
+          color: '#2f7a70',
+          weight: 5,
+          opacity: 0.9,
+          lineJoin: 'round'
+        }).addTo(appState.map);
+
+        if (summary) {
+          summary.textContent = `${mode.label} ${formatDistance(route.distance)}・約 ${formatDuration(route.duration)}`;
+        }
+      } catch (err) {
+        if (err.name === 'AbortError' || seq !== appState.routeSeq) return;
+        // 路徑服務暫時無法使用時，仍用虛線直線連接，避免 Demo 中斷
+        appState.routeLine = L.polyline(items.map((item) => [item.lat, item.lng]), {
+          color: '#f59e0b',
+          weight: 4,
+          opacity: 0.9,
+          dashArray: '8 8'
+        }).addTo(appState.map);
+        if (summary) summary.textContent = '無法取得道路路線，暫以直線連接。';
+      }
+    }
+
+    /* 渲染地圖標記與路線（僅行程） */
+    function renderMapLayers() {
+      if (!appState.map || !appState.markersLayer) return;
+      appState.markersLayer.clearLayers();
+      const items = getCurrentItems().filter((i) => typeof i.lat === 'number' && typeof i.lng === 'number');
+      items.forEach((item, index) => {
+        const marker = L.marker([item.lat, item.lng]).addTo(appState.markersLayer);
+        marker.bindPopup(`<strong>${index + 1}. ${escapeHtml(item.name)}</strong><br>${item.time}｜${escapeHtml(item.category)}`);
+      });
+      updateRouteLine();
+    }
+
+    /* HTML 跳脫，避免使用者輸入破壞畫面 */
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /* 依旅程天數重新產生 Day 按鈕 */
+    function renderDayButtons() {
+      const container = document.getElementById('dayTabs');
+      if (!container) return;
+      container.innerHTML = getDayNumbers().map((day) => {
+        const isActive = day === appState.currentDay;
+        const stateClass = isActive
+          ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
+          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
+        return `<button type="button" class="day-btn min-h-[44px] px-5 py-2 rounded-xl font-medium border ${stateClass}" data-day="${day}" aria-pressed="${isActive}">Day ${day}</button>`;
+      }).join('');
+      const currentDayLabel = document.getElementById('currentDayLabel');
+      if (currentDayLabel) currentDayLabel.textContent = `Day ${appState.currentDay}`;
+      const dayCountLabel = document.getElementById('dayCountLabel');
+      if (dayCountLabel) dayCountLabel.textContent = `${appState.dayCount} 天`;
+    }
+
+    /* 切換天數，更新按鈕狀態並重新渲染當天資料 */
+    function switchDay(day) {
+      const parsed = Math.floor(Number(day));
+      const target = Number.isFinite(parsed) ? parsed : 1;
+      appState.currentDay = Math.min(Math.max(target, 1), appState.dayCount);
+      renderDayButtons();
+      renderAll();
+      saveState();
+    }
+
+    /* 開啟旅程天數設定視窗，並帶入目前天數 */
+    function openDayCountModal() {
+      const modal = document.getElementById('dayCountModal');
+      const input = document.getElementById('dayCountInput');
+      const error = document.getElementById('dayCountError');
+      if (!modal || !input) return;
+      input.value = String(appState.dayCount);
+      input.classList.remove('border-red-400');
+      if (error) {
+        error.textContent = '';
+        error.classList.add('hidden');
+      }
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      requestAnimationFrame(() => {
+        input.focus();
+        input.select();
+      });
+    }
+
+    /* 關閉旅程天數設定視窗 */
+    function closeDayCountModal() {
+      const modal = document.getElementById('dayCountModal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    /* 清除旅程天數的錯誤提示 */
+    function clearDayCountError() {
+      const input = document.getElementById('dayCountInput');
+      const error = document.getElementById('dayCountError');
+      if (input) input.classList.remove('border-red-400');
+      if (error) {
+        error.textContent = '';
+        error.classList.add('hidden');
+      }
+    }
+
+    /* 套用旅程天數（減少時會先確認是否刪除後面天數的資料） */
+    function applyDayCount() {
+      const input = document.getElementById('dayCountInput');
+      const error = document.getElementById('dayCountError');
+      if (!input) return;
+      const value = Number(input.value);
+      clearDayCountError();
+
+      if (!Number.isInteger(value) || value < 1 || value > 14) {
+        input.classList.add('border-red-400');
+        if (error) {
+          error.textContent = '請輸入 1 到 14 之間的整數天數';
+          error.classList.remove('hidden');
+        }
+        input.focus();
+        return;
+      }
+      if (value === appState.dayCount) {
+        closeDayCountModal();
+        showToast(`目前已是 ${value} 天`);
+        return;
+      }
+
+      if (value < appState.dayCount) {
+        const removedDays = getDayNumbers().filter((day) => day > value);
+        const hasData = removedDays.some((day) => {
+          const dayData = appState.days[day];
+          return dayData && (dayData.itinerary.length > 0 || dayData.pocket.length > 0);
+        });
+        if (hasData && !window.confirm(`Day ${value + 1} 之後已有行程或口袋名單，減少天數會一併刪除，確定要繼續嗎？`)) {
+          return;
+        }
+        removedDays.forEach((day) => {
+          delete appState.days[day];
+        });
+      } else {
+        for (let day = appState.dayCount + 1; day <= value; day += 1) {
+          if (!appState.days[day]) appState.days[day] = { pocket: [], itinerary: [] };
+        }
+      }
+
+      appState.dayCount = value;
+      if (appState.currentDay > value) appState.currentDay = value;
+      closeDayCountModal();
+      switchDay(appState.currentDay);
+      showToast(`已設定為 ${value} 天`);
+    }
+
+    /* 取得受影響戶外行程與最近備案建議 */
+    function getRainBackupPlan() {
+      const items = getCurrentItems();
+      const outdoor = items.filter((i) => i.placeType === '戶外' && typeof i.lat === 'number' && typeof i.lng === 'number');
+      return outdoor.map((item) => {
+        const indoor = findNearest(item, DEMO_DB.indoor);
+        const food = findNearest(item, DEMO_DB.food);
+        return { item, indoor, food };
+      });
+    }
+
+    /* 將受影響行程替換為指定備案 */
+    function replaceItineraryItem(itemId, backupType) {
+      const dayData = getCurrentDayData();
+      const idx = dayData.itinerary.findIndex((i) => i.id === itemId);
+      if (idx < 0) return;
+      const original = dayData.itinerary[idx];
+      const candidates = backupType === 'food' ? DEMO_DB.food : DEMO_DB.indoor;
+      const nearest = findNearest(original, candidates);
+      if (!nearest) { showToast('找不到合適的備案'); return; }
+      dayData.itinerary[idx] = {
+        ...original,
+        name: nearest.name,
+        category: nearest.category,
+        placeType: nearest.type || '室內',
+        cost: nearest.cost,
+        lat: nearest.lat,
+        lng: nearest.lng,
+        note: nearest.note || '雨天備案'
+      };
+      sortCurrentItems();
+      renderAll();
+      saveState();
+      showToast('已替換為備案行程');
+    }
+
+    /* 更新雨天模式顯示狀態與備案建議 */
+    function updateRainModePreview() {
+      const enabled = document.getElementById('rainModeToggle').checked;
+      const status = document.getElementById('weatherStatus');
+      const affectedList = document.getElementById('affectedList');
+      const suggestions = document.getElementById('backupSuggestions');
+      const items = getCurrentItems();
+
+      if (!enabled) {
+        status.textContent = '開啟雨天模式後，會顯示受影響的戶外行程與替代建議。';
+        status.className = 'mt-4 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600';
+        affectedList.innerHTML = '<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">目前沒有受影響的行程。</div>';
+        suggestions.innerHTML = `
+          <div class="rounded-lg border border-slate-200 p-3 bg-slate-50"><p class="text-sm text-slate-500">開啟雨天模式後顯示推薦備案。</p></div>`;
+        return;
+      }
+
+      status.textContent = '已開啟雨天模式。';
+      status.className = 'mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800';
+
+      if (items.length === 0) {
+        affectedList.innerHTML = '<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">目前沒有行程。</div>';
+        suggestions.innerHTML = `<div class="rounded-lg border border-slate-200 p-3 bg-slate-50"><p class="text-sm text-slate-500">新增行程後，會在這裡顯示備案建議。</p></div>`;
+        return;
+      }
+
+      const plans = getRainBackupPlan();
+      if (plans.length === 0) {
+        affectedList.innerHTML = '<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">目前沒有受影響的戶外行程。</div>';
+        suggestions.innerHTML = `<div class="rounded-lg border border-slate-200 p-3 bg-slate-50"><p class="text-sm text-slate-500">目前行程不需要替換。</p></div>`;
+        return;
+      }
+
+      affectedList.innerHTML = plans.map(({ item, indoor, food }) => `
+        <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
+          <p class="font-medium text-amber-900">${item.time}｜${escapeHtml(item.name)}</p>
+          <p class="text-amber-800 mt-1 text-xs">戶外行程，建議改為室內備案或周邊美食。</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            ${indoor ? `<button type="button" class="replace-backup-btn min-h-[40px] px-3 py-2 rounded-lg bg-white border border-primary-200 text-primary-700 text-sm" data-id="${item.id}" data-backup="indoor">改為室內備案</button>` : ''}
+            ${food ? `<button type="button" class="replace-backup-btn min-h-[40px] px-3 py-2 rounded-lg bg-white border border-amber-200 text-amber-700 text-sm" data-id="${item.id}" data-backup="food">改為周邊美食</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+
+      suggestions.innerHTML = plans.map(({ item, indoor, food }) => `
+        <div class="rounded-lg border border-slate-200 p-3 bg-slate-50 sm:col-span-2">
+          <p class="text-sm font-medium text-slate-800 mb-2">${escapeHtml(item.name)} 的推薦備案</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+            <div class="rounded-lg bg-white border border-slate-200 p-2">
+              <p class="text-xs text-primary-700 font-semibold">室內備案</p>
+              <p class="font-medium text-slate-800">${indoor ? escapeHtml(indoor.name) : '無'}</p>
+              <p class="text-xs text-slate-500">${indoor ? `約 ${(indoor.distance / 1000).toFixed(1)} 公里` : ''}</p>
+            </div>
+            <div class="rounded-lg bg-white border border-slate-200 p-2">
+              <p class="text-xs text-amber-700 font-semibold">周邊美食</p>
+              <p class="font-medium text-slate-800">${food ? escapeHtml(food.name) : '無'}</p>
+              <p class="text-xs text-slate-500">${food ? `約 ${(food.distance / 1000).toFixed(1)} 公里` : ''}</p>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    /* 綁定頁面互動事件 */
+    function bindEvents() {
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('dayTabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('.day-btn');
+        if (btn) switchDay(btn.dataset.day);
+      });
+      document.getElementById('dayCountBtn').addEventListener('click', openDayCountModal);
+      document.getElementById('closeDayCountModalBtn').addEventListener('click', closeDayCountModal);
+      document.getElementById('cancelDayCountBtn').addEventListener('click', closeDayCountModal);
+      document.getElementById('confirmDayCountBtn').addEventListener('click', applyDayCount);
+      document.getElementById('clearDataBtn').addEventListener('click', clearAllData);
+      document.getElementById('dayCountModal').addEventListener('click', (e) => {
+        if (e.target.id === 'dayCountModal') closeDayCountModal();
+      });
+      document.getElementById('dayCountInput').addEventListener('input', clearDayCountError);
+      document.getElementById('dayCountInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyDayCount();
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeDayCountModal();
+        }
+      });
+      document.querySelectorAll('.route-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setRouteMode(btn.dataset.mode));
+      });
+      document.querySelectorAll('.category-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          document.querySelectorAll('.category-chip').forEach((item) => {
+            item.classList.remove('bg-primary-100', 'text-primary-800', 'border-primary-200');
+            item.classList.add('bg-white', 'text-slate-700', 'border-slate-300');
+          });
+          chip.classList.add('bg-primary-100', 'text-primary-800', 'border-primary-200');
+          chip.classList.remove('bg-white', 'text-slate-700', 'border-slate-300');
+          appState.selectedCategory = chip.dataset.category;
+          renderPocketList();
+        });
+      });
+
+      document.getElementById('quickAddBtn').addEventListener('click', openAddPlaceModal);
+      document.getElementById('pickLocationBtn').addEventListener('click', startPickLocation);
+
+      document.getElementById('closeAddPlaceModalBtn').addEventListener('click', closeAddPlaceModal);
+      document.getElementById('cancelAddPlaceBtn').addEventListener('click', closeAddPlaceModal);
+      document.getElementById('confirmAddPlaceBtn').addEventListener('click', addPlaceFromModal);
+      document.getElementById('placeNameInput').addEventListener('input', handlePlaceNameInput);
+      document.getElementById('placeNameInput').addEventListener('focus', handlePlaceNameInput);
+      document.getElementById('placeTimeInput').addEventListener('input', clearPlaceFormErrors);
+      document.getElementById('placeCostInput').addEventListener('input', clearPlaceFormErrors);
+      document.getElementById('placeSuggestions').addEventListener('click', (e) => {
+        const btn = e.target.closest('.suggestion-item');
+        if (!btn) return;
+        const box = document.getElementById('placeSuggestions');
+        const list = btn.dataset.source === 'osm' ? (box._osmItems || []) : (box._localItems || []);
+        const item = list[Number(btn.dataset.idx)];
+        if (item) applySuggestion(item);
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#placeNameInput') && !e.target.closest('#placeSuggestions')) hidePlaceSuggestions();
+      });
+      document.getElementById('addPlaceModal').addEventListener('click', (e) => {
+        if (e.target.id === 'addPlaceModal') closeAddPlaceModal();
+      });
+      document.getElementById('pocketList').addEventListener('click', (e) => {
+        const addBtn = e.target.closest('.pocket-to-itinerary-btn');
+        if (addBtn) {
+          movePocketToItinerary(addBtn.dataset.id);
+          return;
+        }
+        const btn = e.target.closest('.remove-item-btn');
+        if (btn) removeItem(btn.dataset.id, btn.dataset.type);
+      });
+      document.getElementById('itineraryList').addEventListener('click', (e) => {
+        const btn = e.target.closest('.remove-item-btn');
+        if (btn) removeItem(btn.dataset.id, btn.dataset.type);
+      });
+
+      document.getElementById('rainModeToggle').addEventListener('change', () => {
+        appState.rainMode = document.getElementById('rainModeToggle').checked;
+        updateRainModePreview();
+        saveState();
+      });
+      document.getElementById('affectedList').addEventListener('click', (e) => {
+        const btn = e.target.closest('.replace-backup-btn');
+        if (btn) replaceItineraryItem(btn.dataset.id, btn.dataset.backup);
+      });
+      document.getElementById('totalBudgetInput').addEventListener('input', (e) => {
+        const value = Number(e.target.value);
+        appState.budget.total = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+        updateBudgetPreview();
+        saveState();
+      });
+      document.getElementById('totalBudgetInput').addEventListener('change', (e) => {
+        e.target.value = String(appState.budget.total);
+      });
+      document.getElementById('budgetCategoryList').addEventListener('input', (e) => {
+        const input = e.target.closest('[data-category]');
+        if (!input) return;
+        const category = input.dataset.category;
+        const value = Number(input.value);
+        appState.budget.categories[category] = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+        updateBudgetPreview();
+        saveState();
+      });
+      document.getElementById('budgetCategoryList').addEventListener('change', (e) => {
+        const input = e.target.closest('[data-category]');
+        if (!input) return;
+        input.value = String(appState.budget.categories[input.dataset.category] || 0);
+      });
+    }
+
+    /* 初始化頁面 */
+    function initApp() {
+      loadStateFromStorage();
+      initMap();
+      bindEvents();
+      document.getElementById('totalBudgetInput').value = String(appState.budget.total);
+      renderBudgetCategoryInputs();
+      renderRouteModeButtons();
+      renderDayButtons();
+      document.getElementById('rainModeToggle').checked = appState.rainMode;
+      switchTab(appState.currentTab);
+      switchDay(appState.currentDay);
+      updateBudgetPreview();
+      updateRainModePreview();
+      renderAll();
+      window.addEventListener('beforeunload', saveState);
+    }
+
+    document.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
