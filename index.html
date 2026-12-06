@@ -317,7 +317,7 @@
         <div class="grid grid-cols-2 gap-3">
           <label class="block">
             <span class="text-sm font-medium text-slate-700">時間</span>
-            <input id="placeTimeInput" type="time" value="09:00" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
+            <input id="placeTimeInput" type="time" value="09:00" step="300" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
             <p id="placeTimeError" class="text-xs text-red-600 mt-1 hidden"></p>
           </label>
           <label class="block">
@@ -331,6 +331,13 @@
             </select>
           </label>
         </div>
+        <label class="block hidden" id="transportPresetWrap">
+          <span class="text-sm font-medium text-slate-700">大眾運輸票種（固定票價）</span>
+          <select id="transportPresetInput" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 bg-white">
+            <option value="">自訂交通（手動輸入）</option>
+          </select>
+          <p id="transportFareHint" class="text-xs text-slate-500 mt-1">選擇票種後會自動帶入固定票價，可再手動調整。</p>
+        </label>
         <div class="grid grid-cols-2 gap-3">
           <label class="block">
             <span class="text-sm font-medium text-slate-700">加入到</span>
@@ -469,6 +476,19 @@
       categories: { 景點: 800, 餐飲: 900, 交通: 600, 住宿: 500, 其他: 200 }
     };
 
+    /* 大眾運輸固定票價預設（Demo 用，可依需求調整路線與金額） */
+    const TRANSPORT_PRESETS = [
+      { id: 'hsr-tc-tp', label: '高鐵｜台中 → 台北（標準車廂）', name: '高鐵 台中→台北', cost: 700, note: '固定票價（全票）', lat: 24.1117, lng: 120.6156, locationName: '高鐵台中站', arrivalName: '高鐵台北站（下車）', arrivalLat: 25.0478, arrivalLng: 121.5170, arrivalLocationName: '高鐵台北站' },
+      { id: 'hsr-tp-tc', label: '高鐵｜台北 → 台中（標準車廂）', name: '高鐵 台北→台中', cost: 700, note: '固定票價（全票）', lat: 25.0478, lng: 121.5170, locationName: '高鐵台北站', arrivalName: '高鐵台中站（下車）', arrivalLat: 24.1117, arrivalLng: 120.6156, arrivalLocationName: '高鐵台中站' },
+      { id: 'hsr-tc-zy', label: '高鐵｜台中 → 左營（標準車廂）', name: '高鐵 台中→左營', cost: 410, note: '固定票價（全票）', lat: 24.1117, lng: 120.6156, locationName: '高鐵台中站', arrivalName: '高鐵左營站（下車）', arrivalLat: 22.6871, arrivalLng: 120.3090, arrivalLocationName: '高鐵左營站' },
+      { id: 'hsr-zy-tc', label: '高鐵｜左營 → 台中（標準車廂）', name: '高鐵 左營→台中', cost: 410, note: '固定票價（全票）', lat: 22.6871, lng: 120.3090, locationName: '高鐵左營站', arrivalName: '高鐵台中站（下車）', arrivalLat: 24.1117, arrivalLng: 120.6156, arrivalLocationName: '高鐵台中站' },
+      { id: 'tra-tc-tp', label: '台鐵｜台中 → 台北（自強號）', name: '台鐵 台中→台北', cost: 375, note: '固定票價（示範）', lat: 24.1368, lng: 120.6857, locationName: '臺中車站', arrivalName: '臺北車站（下車）', arrivalLat: 25.0478, arrivalLng: 121.5170, arrivalLocationName: '臺北車站' },
+      { id: 'tra-tp-tc', label: '台鐵｜台北 → 台中（自強號）', name: '台鐵 台北→台中', cost: 375, note: '固定票價（示範）', lat: 25.0478, lng: 121.5170, locationName: '臺北車站', arrivalName: '臺中車站（下車）', arrivalLat: 24.1368, arrivalLng: 120.6857, arrivalLocationName: '臺中車站' },
+      { id: 'tra-tc-kh', label: '台鐵｜台中 → 高雄（自強號）', name: '台鐵 台中→高雄', cost: 394, note: '固定票價（示範）', lat: 24.1368, lng: 120.6857, locationName: '臺中車站', arrivalName: '高雄車站（下車）', arrivalLat: 22.6396, arrivalLng: 120.3026, arrivalLocationName: '高雄車站' },
+      { id: 'bus-intercity', label: '客運｜台中 → 台北（單程）', name: '客運 台中→台北', cost: 300, note: '固定票價（示範）', lat: 24.1372, lng: 120.6862, locationName: '臺中轉運中心（示範）', arrivalName: '臺北轉運站（下車）', arrivalLat: 25.0488, arrivalLng: 121.5173, arrivalLocationName: '臺北轉運站（示範）' },
+      { id: 'mrt-city', label: '捷運／市區大眾運輸（單程）', name: '捷運／市區大眾運輸', cost: 50, note: '固定票價（示範）', lat: 24.1368, lng: 120.6857, locationName: '臺中車站（示範）' }
+    ];
+
     /* 舊版中央公園座標修正：只比對舊座標，避免動到其他同名地點 */
     const LEGACY_PARK_COORDINATES = {
       '24.1875,120.6646': { lat: 24.1870, lng: 120.6532 },
@@ -490,6 +510,7 @@
       previewMarker: null,
       toastTimer: null,
       budgetOverNotified: false,
+      lastOverAmount: 0,
       storageWarned: false,
       rainMode: false,
       budget: {
@@ -549,6 +570,7 @@
       appState.searchAbort = null;
       appState.routeAbort = null;
       appState.budgetOverNotified = false;
+      appState.lastOverAmount = 0;
     }
 
     /* 清除本機儲存資料並重置畫面，方便 Demo 現場重新展示 */
@@ -587,13 +609,13 @@
       const toast = document.getElementById('toast');
       if (!toast) return;
       toast.textContent = message;
-      toast.classList.remove('toast-hide');
+      toast.classList.remove('toast-enter', 'toast-hide');
       toast.classList.add('toast-show');
       if (appState.toastTimer) clearTimeout(appState.toastTimer);
       appState.toastTimer = setTimeout(() => {
         toast.classList.remove('toast-show');
         toast.classList.add('toast-hide');
-      }, 2200);
+      }, 2600);
     }
 
     /* 取得目前旅程的所有天數編號 */
@@ -818,16 +840,24 @@
 
       const warning = document.getElementById('budgetWarning');
       if (summary.isOver) {
-        warning.textContent = `已超出預算 ${formatMoney(summary.totalSpent - summary.totalBudget)}`;
+        const overAmount = summary.totalSpent - summary.totalBudget;
+        warning.textContent = `已超出預算 ${formatMoney(overAmount)}`;
         warning.className = 'mt-2 text-sm font-semibold text-red-600';
+        // 超支時即時提醒：首次超支跳出彈出視窗，超支金額再變動時顯示提示
         if (!appState.budgetOverNotified) {
-          showToast('已超出預算上限');
           appState.budgetOverNotified = true;
+          appState.lastOverAmount = overAmount;
+          showToast(`超支提醒：已超出預算 ${formatMoney(overAmount)}`);
+          window.alert(`超支提醒：已超出預算 ${formatMoney(overAmount)}`);
+        } else if (overAmount !== appState.lastOverAmount) {
+          appState.lastOverAmount = overAmount;
+          showToast(`超支提醒：已超出預算 ${formatMoney(overAmount)}`);
         }
       } else {
         warning.textContent = summary.totalBudget > 0 ? '目前花費在預算範圍內。' : '尚未設定總預算。';
         warning.className = 'mt-2 text-sm text-slate-500';
         appState.budgetOverNotified = false;
+        appState.lastOverAmount = 0;
       }
 
       BUDGET_CATEGORIES.forEach((category) => {
@@ -1186,6 +1216,9 @@
       document.getElementById('placeCostInput').value = String(item.cost ?? 0);
       // 備註一律預設空白，讓使用者自行填寫
       document.getElementById('placeNoteInput').value = '';
+      const transportSelect = document.getElementById('transportPresetInput');
+      if (transportSelect) transportSelect.value = '';
+      syncTransportPresetUI();
       if (typeof item.lat === 'number' && typeof item.lng === 'number') {
         appState.pendingLatLng = { lat: item.lat, lng: item.lng };
         document.getElementById('placeCoordText').textContent = `已選取：${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}`;
@@ -1259,6 +1292,67 @@
       if (error) { error.textContent = message; error.classList.remove('hidden'); }
     }
 
+    /* 建立大眾運輸票種選項（含固定票價） */
+    function renderTransportPresetOptions() {
+      const select = document.getElementById('transportPresetInput');
+      if (!select) return;
+      const options = ['<option value="">自訂交通（手動輸入）</option>'];
+      TRANSPORT_PRESETS.forEach((preset) => {
+        options.push(`<option value="${preset.id}">${escapeHtml(preset.label)}｜NT$ ${preset.cost.toLocaleString('zh-TW')}</option>`);
+      });
+      select.innerHTML = options.join('');
+    }
+
+    /* 依分類顯示或隱藏大眾運輸票種選單 */
+    function syncTransportPresetUI() {
+      const category = document.getElementById('placeCategoryInput').value;
+      const wrap = document.getElementById('transportPresetWrap');
+      const select = document.getElementById('transportPresetInput');
+      const hint = document.getElementById('transportFareHint');
+      const coordText = document.getElementById('placeCoordText');
+      const isTransport = category === '交通';
+      wrap.classList.toggle('hidden', !isTransport);
+      if (!isTransport) {
+        if (select) select.value = '';
+        if (hint) hint.textContent = '選擇票種後會自動帶入固定票價，可再手動調整。';
+        if (coordText && !appState.pendingLatLng) coordText.textContent = '尚未選取位置（加入行程時需選取）';
+        return;
+      }
+      if (select && !select.options.length) renderTransportPresetOptions();
+      if (hint && !select?.value) hint.textContent = '選擇票種後會自動帶入固定票價，可再手動調整。';
+      if (coordText && !appState.pendingLatLng) coordText.textContent = '交通類可不選地圖位置，新增時會自動定位（也可手動選取）。';
+    }
+
+    /* 套用選取的大眾運輸票種，自動帶入名稱、固定票價與預設定位 */
+    function applyTransportPreset() {
+      const presetId = document.getElementById('transportPresetInput').value;
+      const preset = TRANSPORT_PRESETS.find((item) => item.id === presetId);
+      const hint = document.getElementById('transportFareHint');
+      if (!preset) {
+        if (hint) hint.textContent = '選擇票種後會自動帶入固定票價，可再手動調整。';
+        return;
+      }
+      const nameInput = document.getElementById('placeNameInput');
+      if (!nameInput.value.trim() || TRANSPORT_PRESETS.some((item) => item.name === nameInput.value.trim())) {
+        nameInput.value = preset.name;
+      }
+      document.getElementById('placeCostInput').value = String(preset.cost);
+      const noteInput = document.getElementById('placeNoteInput');
+      if (!noteInput.value.trim()) noteInput.value = preset.note;
+      document.getElementById('placeTypeInput').value = '室內';
+      if (Number.isFinite(preset.lat) && Number.isFinite(preset.lng)) {
+        appState.pendingLatLng = { lat: preset.lat, lng: preset.lng };
+        document.getElementById('placeCoordText').textContent = `已自動定位：${preset.locationName || '交通地點'}（${preset.lat.toFixed(5)}, ${preset.lng.toFixed(5)}）`;
+        document.getElementById('pickLocationBtn').textContent = '重新選取';
+        showPreviewMarker(preset.lat, preset.lng, preset.name);
+      }
+      const arrivalNote = (Number.isFinite(preset.arrivalLat) && Number.isFinite(preset.arrivalLng))
+        ? '；加入行程時會自動新增下車站點（不重複計票價）'
+        : '';
+      if (hint) hint.textContent = `已帶入固定票價：${formatMoney(preset.cost)}（已自動定位）${arrivalNote}`;
+      clearPlaceFormErrors();
+    }
+
     /* 開啟新增地點視窗 */
     function openAddPlaceModal() {
       appState.pendingLatLng = null;
@@ -1272,6 +1366,9 @@
       document.getElementById('placeNoteInput').value = '';
       document.getElementById('placeCoordText').textContent = '尚未選取位置（加入行程時需選取）';
       document.getElementById('pickLocationBtn').textContent = '從地圖選取';
+      renderTransportPresetOptions();
+      document.getElementById('transportPresetInput').value = '';
+      syncTransportPresetUI();
       clearPlaceFormErrors();
       hidePlaceSuggestions();
       document.getElementById('addPlaceModal').classList.remove('hidden');
@@ -1321,7 +1418,14 @@
       }
 
       if (target === 'itinerary' && !appState.pendingLatLng) {
-        showToast('請先從地圖選取位置'); valid = false;
+        if (category === '交通') {
+          // 交通類行程可不手動選點：自動帶入預設交通位置（台中車站）
+          appState.pendingLatLng = { lat: 24.1368, lng: 120.6857 };
+          document.getElementById('placeCoordText').textContent = '已自動定位：臺中車站（可再手動調整）';
+          document.getElementById('pickLocationBtn').textContent = '重新選取';
+        } else {
+          showToast('請先從地圖選取位置'); valid = false;
+        }
       }
 
       return { valid, data: { name, time, category, target, placeType, cost: Math.max(0, cost || 0), note } };
@@ -1339,6 +1443,9 @@
         if (!confirm(`「${data.name}」已存在於 Day ${appState.currentDay}，仍要新增嗎？`)) return;
       }
 
+      const selectedTransportPresetId = document.getElementById('transportPresetInput')?.value || '';
+      const selectedTransportPreset = TRANSPORT_PRESETS.find((preset) => preset.id === selectedTransportPresetId);
+
       if (data.target === 'itinerary') {
         const sameTime = dayData.itinerary.find((i) => i.time === data.time);
         if (sameTime) {
@@ -1352,7 +1459,7 @@
         }
       }
 
-      const item = {
+      const baseItem = {
         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
         name: data.name, time: data.time, category: data.category, placeType: data.placeType, cost: data.cost, note: data.note,
         lat: appState.pendingLatLng ? appState.pendingLatLng.lat : null,
@@ -1360,21 +1467,39 @@
       };
 
       if (data.target === 'pocket') {
-        dayData.pocket.push(item);
+        dayData.pocket.push(baseItem);
         closeAddPlaceModal();
         renderAll();
         saveState();
         showToast('已加入口袋名單');
       } else {
-        dayData.itinerary.push(item);
+        const itemsToAdd = [baseItem];
+        // 若選到有起訖站的大眾運輸票種，會自動補上下車站點（票價只計在上車那筆）
+        if (data.category === '交通' && selectedTransportPreset && Number.isFinite(selectedTransportPreset.arrivalLat) && Number.isFinite(selectedTransportPreset.arrivalLng)) {
+          baseItem.name = `${selectedTransportPreset.name}（上車）`;
+          baseItem.note = baseItem.note || '固定票價（全票）';
+          itemsToAdd.push({
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+            name: selectedTransportPreset.arrivalName || `${selectedTransportPreset.name}（下車）`,
+            time: data.time,
+            category: '交通',
+            placeType: '室內',
+            cost: 0,
+            note: '下車站點（不重複計票價）',
+            lat: selectedTransportPreset.arrivalLat,
+            lng: selectedTransportPreset.arrivalLng
+          });
+        }
+        itemsToAdd.forEach((item) => dayData.itinerary.push(item));
         sortCurrentItems();
         closeAddPlaceModal();
         renderAll();
         saveState();
-        if (typeof item.lat === 'number' && typeof item.lng === 'number') {
-          appState.map.flyTo([item.lat, item.lng], 15, { duration: 0.6 });
+        const focusItem = itemsToAdd[itemsToAdd.length - 1];
+        if (focusItem && typeof focusItem.lat === 'number' && typeof focusItem.lng === 'number') {
+          appState.map.flyTo([focusItem.lat, focusItem.lng], itemsToAdd.length > 1 ? 7 : 15, { duration: 0.6 });
         }
-        showToast('已加入行程');
+        showToast(itemsToAdd.length > 1 ? '已加入上車/下車站點（票價只計一次）' : '已加入行程');
       }
     }
 
@@ -1570,7 +1695,7 @@
       appState.routeLine = null;
     }
 
-    /* 依目前行程順序向 OSRM 要求道路路線，失敗時退回直線連接 */
+    /* 依目前行程順序向 OSRM 要求道路路線，失敗時退回直線連接（交通點納入停靠點，但交通移動本身不另算長途路線） */
     async function updateRouteLine() {
       if (!appState.map) return;
       const seq = ++appState.routeSeq;
@@ -1578,6 +1703,7 @@
       clearRouteLine();
       const summary = document.getElementById('routeSummary');
       const items = getCurrentItems().filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
+      const hasTransport = items.some((item) => item.category === '交通');
       const mode = ROUTE_MODES[appState.routeMode] || ROUTE_MODES.driving;
 
       if (items.length < 2) {
@@ -1589,44 +1715,80 @@
         return;
       }
 
+      // 將連續的交通點切開：景點↔交通可算路線，但交通上車↔交通下車不算道路路線
+      const segments = [];
+      let currentSegment = [items[0]];
+      for (let i = 1; i < items.length; i += 1) {
+        const prev = items[i - 1];
+        const next = items[i];
+        if (prev.category === '交通' && next.category === '交通') {
+          if (currentSegment.length >= 2) segments.push(currentSegment);
+          currentSegment = [next];
+        } else {
+          currentSegment.push(next);
+        }
+      }
+      if (currentSegment.length >= 2) segments.push(currentSegment);
+
+      if (segments.length === 0) {
+        if (summary) summary.textContent = '交通移動路段不計算道路路線；請加入交通前後的景點以顯示通車路線。';
+        return;
+      }
+
       const controller = new AbortController();
       appState.routeAbort = controller;
       if (summary) summary.textContent = '正在規劃路線...';
 
-      const coordinates = items.map((item) => `${item.lng},${item.lat}`).join(';');
-      const url = `${mode.endpoint}/${coordinates}?overview=full&geometries=geojson&steps=false`;
+      const group = L.layerGroup().addTo(appState.map);
+      appState.routeLine = group;
+      let totalDistance = 0;
+      let totalDuration = 0;
+      let usedFallback = false;
 
-      try {
-        const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
-        if (!res.ok) throw new Error('route failed');
-        const data = await res.json();
-        if (seq !== appState.routeSeq) return;
-        const route = data.routes && data.routes[0];
-        if (data.code !== 'Ok' || !route) throw new Error('no route');
+      for (const segment of segments) {
+        const coordinates = segment.map((item) => `${item.lng},${item.lat}`).join(';');
+        const url = `${mode.endpoint}/${coordinates}?overview=full&geometries=geojson&steps=false`;
+        try {
+          const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
+          if (!res.ok) throw new Error('route failed');
+          const data = await res.json();
+          if (seq !== appState.routeSeq) return;
+          const route = data.routes && data.routes[0];
+          if (data.code !== 'Ok' || !route) throw new Error('no route');
 
-        const latlngs = (route.geometry?.coordinates || []).map(([lng, lat]) => [lat, lng]);
-        if (latlngs.length < 2) throw new Error('empty route');
+          const latlngs = (route.geometry?.coordinates || []).map(([lng, lat]) => [lat, lng]);
+          if (latlngs.length < 2) throw new Error('empty route');
 
-        appState.routeLine = L.polyline(latlngs, {
-          color: '#2f7a70',
-          weight: 5,
-          opacity: 0.9,
-          lineJoin: 'round'
-        }).addTo(appState.map);
-
-        if (summary) {
-          summary.textContent = `${mode.label} ${formatDistance(route.distance)}・約 ${formatDuration(route.duration)}`;
+          L.polyline(latlngs, {
+            color: '#2f7a70',
+            weight: 5,
+            opacity: 0.9,
+            lineJoin: 'round'
+          }).addTo(group);
+          totalDistance += Number(route.distance) || 0;
+          totalDuration += Number(route.duration) || 0;
+        } catch (err) {
+          if (err.name === 'AbortError' || seq !== appState.routeSeq) return;
+          usedFallback = true;
+          L.polyline(segment.map((item) => [item.lat, item.lng]), {
+            color: '#f59e0b',
+            weight: 4,
+            opacity: 0.9,
+            dashArray: '8 8'
+          }).addTo(group);
         }
-      } catch (err) {
-        if (err.name === 'AbortError' || seq !== appState.routeSeq) return;
-        // 路徑服務暫時無法使用時，仍用虛線直線連接，避免 Demo 中斷
-        appState.routeLine = L.polyline(items.map((item) => [item.lat, item.lng]), {
-          color: '#f59e0b',
-          weight: 4,
-          opacity: 0.9,
-          dashArray: '8 8'
-        }).addTo(appState.map);
-        if (summary) summary.textContent = '無法取得道路路線，暫以直線連接。';
+      }
+
+      if (seq !== appState.routeSeq) return;
+      if (summary) {
+        const transportNote = hasTransport ? '（含交通停靠點；交通移動本身不另計算）' : '';
+        if (usedFallback && totalDistance === 0) {
+          summary.textContent = `無法取得道路路線，暫以直線連接。${transportNote}`;
+        } else if (usedFallback) {
+          summary.textContent = `${mode.label} ${formatDistance(totalDistance)}・約 ${formatDuration(totalDuration)}（部分路段以直線連接）${transportNote}`;
+        } else {
+          summary.textContent = `${mode.label} ${formatDistance(totalDistance)}・約 ${formatDuration(totalDuration)}${transportNote}`;
+        }
       }
     }
 
@@ -1917,6 +2079,11 @@
       document.getElementById('confirmAddPlaceBtn').addEventListener('click', addPlaceFromModal);
       document.getElementById('placeNameInput').addEventListener('input', handlePlaceNameInput);
       document.getElementById('placeNameInput').addEventListener('focus', handlePlaceNameInput);
+      document.getElementById('placeCategoryInput').addEventListener('change', () => {
+        syncTransportPresetUI();
+        clearPlaceFormErrors();
+      });
+      document.getElementById('transportPresetInput').addEventListener('change', applyTransportPreset);
       document.getElementById('placeTimeInput').addEventListener('input', clearPlaceFormErrors);
       document.getElementById('placeCostInput').addEventListener('input', clearPlaceFormErrors);
       document.getElementById('placeSuggestions').addEventListener('click', (e) => {
