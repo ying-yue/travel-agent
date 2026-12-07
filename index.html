@@ -1606,7 +1606,7 @@
       return null;
     }
 
-    /* 刪除指定項目（口袋名單或行程）；交通上下車可選擇一併刪除 */
+    /* 刪除指定項目（口袋名單或行程）；交通上下車配對時確認後一併刪除，取消則不刪除 */
     function removeItem(id, type) {
       const dayData = getCurrentDayData();
       const list = type === 'pocket' ? dayData.pocket : dayData.itinerary;
@@ -1617,7 +1617,9 @@
       let idsToRemove = [id];
       if (type === 'itinerary') {
         const paired = findPairedTransportItem(item, dayData.itinerary);
-        if (paired && confirm(`「${item.name}」看起來有對應的「${paired.name}」。要一併刪除嗎？\n按「確定」刪除兩筆，按「取消」只刪除這一筆。`)) {
+        if (paired) {
+          const ok = confirm('按「確定」會一併刪除兩筆對應的上下車站點。');
+          if (!ok) return;
           idsToRemove.push(paired.id);
         }
       }
