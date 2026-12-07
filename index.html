@@ -220,7 +220,7 @@
                   </label>
                 </div>
                 <div id="weatherStatus" class="mt-4 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-                  開啟雨天模式後，會顯示受影響的戶外行程與替代建議。
+                  開啟雨天模式後，會顯示受影響的戶外行程，並從口袋名單推薦替代備案。
                 </div>
               </div>
 
@@ -232,17 +232,11 @@
               </div>
 
               <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <h4 class="font-semibold text-slate-900 mb-3">推薦備案</h4>
+                <h4 class="font-semibold text-slate-900 mb-3">推薦備案（僅參考口袋名單）</h4>
+                <p class="text-xs text-slate-500 mb-3">請先在口袋名單加入室內景點或餐飲地點；找不到時會提示你先新增。</p>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="backupSuggestions">
-                  <div class="rounded-lg border border-slate-200 p-3 bg-slate-50">
-                    <p class="text-xs font-semibold text-primary-700 mb-1">室內備案</p>
-                    <p class="font-medium text-slate-800">國立自然科學博物館</p>
-                    <p class="text-xs text-slate-500 mt-1">距離原行程約 2.1 公里</p>
-                  </div>
-                  <div class="rounded-lg border border-slate-200 p-3 bg-slate-50">
-                    <p class="text-xs font-semibold text-amber-700 mb-1">周邊美食</p>
-                    <p class="font-medium text-slate-800">宮原眼科周邊餐廳</p>
-                    <p class="text-xs text-slate-500 mt-1">距離原行程約 1.4 公里</p>
+                  <div class="rounded-lg border border-slate-200 p-3 bg-slate-50 sm:col-span-2">
+                    <p class="text-sm text-slate-500">開啟雨天模式後，會從口袋名單推薦備案。</p>
                   </div>
                 </div>
               </div>
@@ -2169,40 +2163,55 @@
       showToast(`已設定為 ${value} 天`);
     }
 
-    /* 取得受影響戶外行程與最近備案建議 */
+    /* 取得口袋名單中的雨天備案候選（只參考口袋名單） */
+    function getPocketBackupCandidates(item, backupType) {
+      const pocket = getCurrentDayData().pocket || [];
+      return pocket.filter((entry) => {
+        if (!entry || entry.id === item.id) return false;
+        if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lng)) return false;
+        if (backupType === 'food') return entry.category === '餐飲';
+        return entry.placeType === '室內';
+      });
+    }
+
+    /* 取得受影響戶外行程與最近備案建議（僅從口袋名單尋找） */
     function getRainBackupPlan() {
       const items = getCurrentItems();
-      const outdoor = items.filter((i) => i.placeType === '戶外' && typeof i.lat === 'number' && typeof i.lng === 'number');
+      const outdoor = items.filter((i) => i.placeType === '戶外' && Number.isFinite(i.lat) && Number.isFinite(i.lng));
       return outdoor.map((item) => {
-        const indoor = findNearest(item, DEMO_DB.indoor);
-        const food = findNearest(item, DEMO_DB.food);
+        const indoor = findNearest(item, getPocketBackupCandidates(item, 'indoor'));
+        const food = findNearest(item, getPocketBackupCandidates(item, 'food'));
         return { item, indoor, food };
       });
     }
 
-    /* 將受影響行程替換為指定備案 */
+    /* 將受影響行程替換為指定備案（僅使用口袋名單） */
     function replaceItineraryItem(itemId, backupType) {
       const dayData = getCurrentDayData();
       const idx = dayData.itinerary.findIndex((i) => i.id === itemId);
       if (idx < 0) return;
       const original = dayData.itinerary[idx];
-      const candidates = backupType === 'food' ? DEMO_DB.food : DEMO_DB.indoor;
-      const nearest = findNearest(original, candidates);
-      if (!nearest) { showToast('找不到合適的備案'); return; }
+      const nearest = findNearest(original, getPocketBackupCandidates(original, backupType));
+      if (!nearest) {
+        showToast(backupType === 'food'
+          ? '口袋名單中沒有可用的餐飲備案，請先新增到口袋名單'
+          : '口袋名單中沒有可用的室內備案，請先新增到口袋名單');
+        return;
+      }
       dayData.itinerary[idx] = {
         ...original,
         name: nearest.name,
         category: nearest.category,
-        placeType: nearest.type || '室內',
-        cost: nearest.cost,
+        placeType: nearest.placeType || (backupType === 'food' ? '室內' : '室內'),
+        cost: Number(nearest.cost) || 0,
         lat: nearest.lat,
         lng: nearest.lng,
-        note: nearest.note || '雨天備案'
+        note: nearest.note || '雨天備案（來自口袋名單）'
       };
       sortCurrentItems();
       renderAll();
       saveState();
-      showToast('已替換為備案行程');
+      showToast('已替換為口袋名單中的備案行程');
     }
 
     /* 更新雨天模式顯示狀態與備案建議 */
@@ -2218,11 +2227,11 @@
         status.className = 'mt-4 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600';
         affectedList.innerHTML = '<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">目前沒有受影響的行程。</div>';
         suggestions.innerHTML = `
-          <div class="rounded-lg border border-slate-200 p-3 bg-slate-50"><p class="text-sm text-slate-500">開啟雨天模式後顯示推薦備案。</p></div>`;
+          <div class="rounded-lg border border-slate-200 p-3 bg-slate-50"><p class="text-sm text-slate-500">開啟雨天模式後，會從口袋名單推薦備案。</p></div>`;
         return;
       }
 
-      status.textContent = '已開啟雨天模式。';
+      status.textContent = '已開啟雨天模式。備案只會參考口袋名單中的地點。';
       status.className = 'mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800';
 
       if (items.length === 0) {
@@ -2238,30 +2247,33 @@
         return;
       }
 
-      affectedList.innerHTML = plans.map(({ item, indoor, food }) => `
+      affectedList.innerHTML = plans.map(({ item, indoor, food }) => {
+        const noBackup = !indoor && !food;
+        return `
         <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
-          <p class="font-medium text-amber-900">${item.time}｜${escapeHtml(item.name)}</p>
+          <p class="font-medium text-amber-900">${item.time || '待補時間'}｜${escapeHtml(item.name)}</p>
           <p class="text-amber-800 mt-1 text-xs">戶外行程，建議改為室內備案或周邊美食。</p>
+          ${noBackup ? '<p class="text-xs text-red-700 mt-2">口袋名單中沒有可用備案，請先新增室內景點或餐飲到口袋名單。</p>' : ''}
           <div class="mt-2 flex flex-wrap gap-2">
             ${indoor ? `<button type="button" class="replace-backup-btn min-h-[40px] px-3 py-2 rounded-lg bg-white border border-primary-200 text-primary-700 text-sm" data-id="${item.id}" data-backup="indoor">改為室內備案</button>` : ''}
             ${food ? `<button type="button" class="replace-backup-btn min-h-[40px] px-3 py-2 rounded-lg bg-white border border-amber-200 text-amber-700 text-sm" data-id="${item.id}" data-backup="food">改為周邊美食</button>` : ''}
           </div>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
 
       suggestions.innerHTML = plans.map(({ item, indoor, food }) => `
         <div class="rounded-lg border border-slate-200 p-3 bg-slate-50 sm:col-span-2">
-          <p class="text-sm font-medium text-slate-800 mb-2">${escapeHtml(item.name)} 的推薦備案</p>
+          <p class="text-sm font-medium text-slate-800 mb-2">${escapeHtml(item.name)} 的推薦備案（口袋名單）</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
             <div class="rounded-lg bg-white border border-slate-200 p-2">
               <p class="text-xs text-primary-700 font-semibold">室內備案</p>
-              <p class="font-medium text-slate-800">${indoor ? escapeHtml(indoor.name) : '無'}</p>
-              <p class="text-xs text-slate-500">${indoor ? `約 ${(indoor.distance / 1000).toFixed(1)} 公里` : ''}</p>
+              <p class="font-medium text-slate-800">${indoor ? escapeHtml(indoor.name) : '無可用備案'}</p>
+              <p class="text-xs text-slate-500">${indoor ? `約 ${(indoor.distance / 1000).toFixed(1)} 公里｜來源：口袋名單` : '請先把室內景點加入口袋名單'}</p>
             </div>
             <div class="rounded-lg bg-white border border-slate-200 p-2">
               <p class="text-xs text-amber-700 font-semibold">周邊美食</p>
-              <p class="font-medium text-slate-800">${food ? escapeHtml(food.name) : '無'}</p>
-              <p class="text-xs text-slate-500">${food ? `約 ${(food.distance / 1000).toFixed(1)} 公里` : ''}</p>
+              <p class="font-medium text-slate-800">${food ? escapeHtml(food.name) : '無可用備案'}</p>
+              <p class="text-xs text-slate-500">${food ? `約 ${(food.distance / 1000).toFixed(1)} 公里｜來源：口袋名單` : '請先把餐飲地點加入口袋名單'}</p>
             </div>
           </div>
         </div>
