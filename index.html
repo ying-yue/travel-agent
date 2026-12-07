@@ -169,7 +169,10 @@
                   <button type="button" class="route-mode-btn min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-slate-600" data-mode="bike">騎車</button>
                 </div>
               </div>
-              <p id="routeSummary" class="text-sm text-slate-500">加入 2 個以上行程後，會自動規劃路線。</p>
+              <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+                <p id="routeSummary" class="text-sm text-slate-500">加入 2 個以上行程後，會自動規劃路線。</p>
+                <button id="fitMapBtn" type="button" class="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50">顯示當天全部景點</button>
+              </div>
             </div>
             <div id="map" class="rounded-xl border border-slate-200 shadow-inner" aria-label="互動式地圖"></div>
           </div>
@@ -331,13 +334,21 @@
             </select>
           </label>
         </div>
-        <label class="block hidden" id="transportPresetWrap">
-          <span class="text-sm font-medium text-slate-700">大眾運輸票種（固定票價）</span>
-          <select id="transportPresetInput" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 bg-white">
-            <option value="">自訂交通（手動輸入）</option>
-          </select>
-          <p id="transportFareHint" class="text-xs text-slate-500 mt-1">選擇票種後會自動帶入固定票價，可再手動調整。</p>
-        </label>
+        <div class="hidden space-y-3" id="transportPresetWrap">
+          <label class="block">
+            <span class="text-sm font-medium text-slate-700">大眾運輸票種（固定票價）</span>
+            <select id="transportPresetInput" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 bg-white">
+              <option value="">自訂交通（手動輸入）</option>
+            </select>
+            <p id="transportFareHint" class="text-xs text-slate-500 mt-1">選擇票種後會自動帶入固定票價，可再手動調整。</p>
+          </label>
+          <label class="block hidden" id="transportArrivalTimeWrap">
+            <span class="text-sm font-medium text-slate-700">到站時間</span>
+            <input id="placeArrivalTimeInput" type="time" step="300" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
+            <p id="placeArrivalTimeError" class="text-xs text-red-600 mt-1 hidden"></p>
+            <p class="text-xs text-slate-500 mt-1">選擇有起訖站的票種時，可設定下車站點時間。</p>
+          </label>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <label class="block">
             <span class="text-sm font-medium text-slate-700">加入到</span>
@@ -396,6 +407,40 @@
       <div class="mt-5 flex gap-2 justify-end">
         <button id="cancelDayCountBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 bg-white">取消</button>
         <button id="confirmDayCountBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 text-white font-medium">套用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 編輯行程視窗 -->
+  <div id="editItemModal" class="fixed inset-0 z-[1200] hidden items-center justify-center p-4 bg-slate-900/45">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-5 max-h-[calc(100vh-2rem)] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900">編輯行程</h3>
+        <button id="closeEditItemModalBtn" type="button" class="min-h-[44px] min-w-[44px] rounded-lg text-slate-500 hover:bg-slate-100">✕</button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <p class="text-sm font-medium text-slate-700">地點名稱</p>
+          <p id="editItemName" class="mt-1 text-base text-slate-900"></p>
+        </div>
+        <label class="block">
+          <span class="text-sm font-medium text-slate-700">時間</span>
+          <input id="editItemTimeInput" type="time" step="300" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
+          <p id="editItemTimeError" class="text-xs text-red-600 mt-1 hidden"></p>
+        </label>
+        <label class="block">
+          <span class="text-sm font-medium text-slate-700">預估花費（NT$）</span>
+          <input id="editItemCostInput" type="number" min="0" max="100000" step="1" inputmode="numeric" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2">
+          <p id="editItemCostError" class="text-xs text-red-600 mt-1 hidden"></p>
+        </label>
+        <label class="block">
+          <span class="text-sm font-medium text-slate-700">備註</span>
+          <input id="editItemNoteInput" type="text" maxlength="60" class="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2" placeholder="可留空">
+        </label>
+      </div>
+      <div class="mt-5 flex gap-2 justify-end">
+        <button id="cancelEditItemBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 bg-white">取消</button>
+        <button id="saveEditItemBtn" type="button" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 text-white font-medium">儲存</button>
       </div>
     </div>
   </div>
@@ -503,6 +548,7 @@
       selectedCategory: '全部',
       map: null,
       markersLayer: null,
+      markerById: {},
       routeLine: null,
       routeMode: 'driving',
       routeAbort: null,
@@ -512,6 +558,7 @@
       budgetOverNotified: false,
       lastOverAmount: 0,
       storageWarned: false,
+      editingItemId: null,
       rainMode: false,
       budget: {
         total: DEFAULT_BUDGET.total,
@@ -571,6 +618,7 @@
       appState.routeAbort = null;
       appState.budgetOverNotified = false;
       appState.lastOverAmount = 0;
+      appState.editingItemId = null;
     }
 
     /* 清除本機儲存資料並重置畫面，方便 Demo 現場重新展示 */
@@ -584,6 +632,7 @@
       resetAppState();
       clearPreviewMarker();
       clearRouteLine();
+      closeEditItemModal();
       document.getElementById('totalBudgetInput').value = String(appState.budget.total);
       document.getElementById('rainModeToggle').checked = false;
       document.querySelectorAll('.category-chip').forEach((chip) => {
@@ -672,7 +721,8 @@
         cost: Number.isFinite(cost) ? Math.min(100000, Math.max(0, Math.round(cost))) : 0,
         note: typeof raw.note === 'string' ? raw.note.slice(0, 120) : '',
         lat: hasCoords ? (legacyFix ? legacyFix.lat : lat) : null,
-        lng: hasCoords ? (legacyFix ? legacyFix.lng : lng) : null
+        lng: hasCoords ? (legacyFix ? legacyFix.lng : lng) : null,
+        pairId: typeof raw.pairId === 'string' && raw.pairId ? raw.pairId : ''
       };
     }
 
@@ -1306,20 +1356,35 @@
     /* 依分類顯示或隱藏大眾運輸票種選單 */
     function syncTransportPresetUI() {
       const category = document.getElementById('placeCategoryInput').value;
+      const target = document.getElementById('placeTargetInput').value;
       const wrap = document.getElementById('transportPresetWrap');
       const select = document.getElementById('transportPresetInput');
       const hint = document.getElementById('transportFareHint');
       const coordText = document.getElementById('placeCoordText');
+      const arrivalWrap = document.getElementById('transportArrivalTimeWrap');
+      const arrivalInput = document.getElementById('placeArrivalTimeInput');
       const isTransport = category === '交通';
       wrap.classList.toggle('hidden', !isTransport);
       if (!isTransport) {
         if (select) select.value = '';
         if (hint) hint.textContent = '選擇票種後會自動帶入固定票價，可再手動調整。';
+        if (arrivalWrap) arrivalWrap.classList.add('hidden');
+        if (arrivalInput) arrivalInput.value = '';
         if (coordText && !appState.pendingLatLng) coordText.textContent = '尚未選取位置（加入行程時需選取）';
         return;
       }
       if (select && !select.options.length) renderTransportPresetOptions();
+      const preset = TRANSPORT_PRESETS.find((item) => item.id === select?.value);
+      const hasArrival = Boolean(preset && Number.isFinite(preset.arrivalLat) && Number.isFinite(preset.arrivalLng) && target === 'itinerary');
+      if (arrivalWrap) arrivalWrap.classList.toggle('hidden', !hasArrival);
+      if (!hasArrival && arrivalInput) arrivalInput.value = '';
       if (hint && !select?.value) hint.textContent = '選擇票種後會自動帶入固定票價，可再手動調整。';
+      if (hint && preset) {
+        const arrivalNote = (Number.isFinite(preset.arrivalLat) && Number.isFinite(preset.arrivalLng))
+          ? (target === 'itinerary' ? '；加入行程時會自動新增下車站點（可設定到站時間，不重複計票價）' : '；加入口袋名單時不會自動新增下車站點')
+          : '';
+        hint.textContent = `已帶入固定票價：${formatMoney(preset.cost)}（已自動定位）${arrivalNote}`;
+      }
       if (coordText && !appState.pendingLatLng) coordText.textContent = '交通類可不選地圖位置，新增時會自動定位（也可手動選取）。';
     }
 
@@ -1328,8 +1393,12 @@
       const presetId = document.getElementById('transportPresetInput').value;
       const preset = TRANSPORT_PRESETS.find((item) => item.id === presetId);
       const hint = document.getElementById('transportFareHint');
+      const arrivalWrap = document.getElementById('transportArrivalTimeWrap');
+      const arrivalInput = document.getElementById('placeArrivalTimeInput');
       if (!preset) {
         if (hint) hint.textContent = '選擇票種後會自動帶入固定票價，可再手動調整。';
+        if (arrivalWrap) arrivalWrap.classList.add('hidden');
+        if (arrivalInput) arrivalInput.value = '';
         return;
       }
       const nameInput = document.getElementById('placeNameInput');
@@ -1346,8 +1415,11 @@
         document.getElementById('pickLocationBtn').textContent = '重新選取';
         showPreviewMarker(preset.lat, preset.lng, preset.name);
       }
-      const arrivalNote = (Number.isFinite(preset.arrivalLat) && Number.isFinite(preset.arrivalLng))
-        ? '；加入行程時會自動新增下車站點（不重複計票價）'
+      const hasArrival = Number.isFinite(preset.arrivalLat) && Number.isFinite(preset.arrivalLng);
+      if (arrivalWrap) arrivalWrap.classList.toggle('hidden', !hasArrival);
+      if (!hasArrival && arrivalInput) arrivalInput.value = '';
+      const arrivalNote = hasArrival
+        ? '；加入行程時會自動新增下車站點（可設定到站時間，不重複計票價）'
         : '';
       if (hint) hint.textContent = `已帶入固定票價：${formatMoney(preset.cost)}（已自動定位）${arrivalNote}`;
       clearPlaceFormErrors();
@@ -1368,6 +1440,7 @@
       document.getElementById('pickLocationBtn').textContent = '從地圖選取';
       renderTransportPresetOptions();
       document.getElementById('transportPresetInput').value = '';
+      document.getElementById('placeArrivalTimeInput').value = '';
       syncTransportPresetUI();
       clearPlaceFormErrors();
       hidePlaceSuggestions();
@@ -1405,6 +1478,10 @@
       const rawCost = document.getElementById('placeCostInput').value;
       const cost = Number(rawCost);
       const note = document.getElementById('placeNoteInput').value.trim();
+      const selectedTransportPresetId = document.getElementById('transportPresetInput')?.value || '';
+      const selectedTransportPreset = TRANSPORT_PRESETS.find((preset) => preset.id === selectedTransportPresetId);
+      const hasArrival = Boolean(target === 'itinerary' && selectedTransportPreset && Number.isFinite(selectedTransportPreset.arrivalLat) && Number.isFinite(selectedTransportPreset.arrivalLng));
+      const arrivalTime = hasArrival ? (document.getElementById('placeArrivalTimeInput')?.value || '') : '';
       let valid = true;
 
       if (!name) { setFieldError('placeNameInput', 'placeNameError', '請輸入地點名稱'); valid = false; }
@@ -1412,6 +1489,9 @@
       else if (name.length > 60) { setFieldError('placeNameInput', 'placeNameError', '地點名稱最多 60 個字'); valid = false; }
 
       if (!time || !/^\d{2}:\d{2}$/.test(time)) { setFieldError('placeTimeInput', 'placeTimeError', '請輸入有效時間'); valid = false; }
+      if (hasArrival && arrivalTime && !/^\d{2}:\d{2}$/.test(arrivalTime)) {
+        setFieldError('placeArrivalTimeInput', 'placeArrivalTimeError', '請輸入有效到站時間'); valid = false;
+      }
 
       if (rawCost === '' || !Number.isFinite(cost) || !Number.isInteger(cost) || cost < 0 || cost > 100000) {
         setFieldError('placeCostInput', 'placeCostError', '請輸入 0 到 100000 的整數金額'); valid = false;
@@ -1428,7 +1508,7 @@
         }
       }
 
-      return { valid, data: { name, time, category, target, placeType, cost: Math.max(0, cost || 0), note } };
+      return { valid, data: { name, time, arrivalTime, category, target, placeType, cost: Math.max(0, cost || 0), note } };
     }
 
     /* 新增地點到口袋名單或當日行程 */
@@ -1476,18 +1556,21 @@
         const itemsToAdd = [baseItem];
         // 若選到有起訖站的大眾運輸票種，會自動補上下車站點（票價只計在上車那筆）
         if (data.category === '交通' && selectedTransportPreset && Number.isFinite(selectedTransportPreset.arrivalLat) && Number.isFinite(selectedTransportPreset.arrivalLng)) {
+          const pairId = 'pair_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
           baseItem.name = `${selectedTransportPreset.name}（上車）`;
           baseItem.note = baseItem.note || '固定票價（全票）';
+          baseItem.pairId = pairId;
           itemsToAdd.push({
             id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
             name: selectedTransportPreset.arrivalName || `${selectedTransportPreset.name}（下車）`,
-            time: data.time,
+            time: data.arrivalTime || data.time,
             category: '交通',
             placeType: '室內',
             cost: 0,
-            note: '下車站點（不重複計票價）',
+            note: data.arrivalTime ? '下車站點（不重複計票價）' : '下車站點（可再調整時間，不重複計票價）',
             lat: selectedTransportPreset.arrivalLat,
-            lng: selectedTransportPreset.arrivalLng
+            lng: selectedTransportPreset.arrivalLng,
+            pairId
           });
         }
         itemsToAdd.forEach((item) => dayData.itinerary.push(item));
@@ -1503,17 +1586,56 @@
       }
     }
 
-    /* 刪除指定項目（口袋名單或行程） */
+    /* 尋找交通上下車的對應項目（同日；優先 pairId，其次名稱規則，再以唯一相反角色保守配對） */
+    function findPairedTransportItem(item, list) {
+      if (!item || item.category !== '交通' || !Array.isArray(list)) return null;
+      if (item.pairId) {
+        const pairedById = list.find((entry) => entry.id !== item.id && entry.category === '交通' && entry.pairId === item.pairId);
+        if (pairedById) return pairedById;
+      }
+      const name = String(item.name || '');
+      const pairs = [
+        { from: '（上車）', to: '（下車）' },
+        { from: '（下車）', to: '（上車）' }
+      ];
+      for (const pair of pairs) {
+        if (!name.endsWith(pair.from)) continue;
+        const base = name.slice(0, -pair.from.length);
+        const targetName = `${base}${pair.to}`;
+        const exact = list.find((entry) => entry.id !== item.id && entry.category === '交通' && entry.name === targetName);
+        if (exact) return exact;
+        // 保守備援：同一天只有一個相反角色的上下車站點時才提示（避免誤配多段交通）
+        const candidates = list.filter((entry) => entry.id !== item.id && entry.category === '交通' && String(entry.name || '').endsWith(pair.to));
+        if (candidates.length === 1) return candidates[0];
+        return null;
+      }
+      return null;
+    }
+
+    /* 刪除指定項目（口袋名單或行程）；交通上下車可選擇一併刪除 */
     function removeItem(id, type) {
       const dayData = getCurrentDayData();
       const list = type === 'pocket' ? dayData.pocket : dayData.itinerary;
       const idx = list.findIndex((i) => i.id === id);
-      if (idx >= 0) {
-        list.splice(idx, 1);
-        renderAll();
-        saveState();
-        showToast('已刪除地點');
+      if (idx < 0) return;
+
+      const item = list[idx];
+      let idsToRemove = [id];
+      if (type === 'itinerary') {
+        const paired = findPairedTransportItem(item, dayData.itinerary);
+        if (paired && confirm(`「${item.name}」看起來有對應的「${paired.name}」。要一併刪除嗎？\n按「確定」刪除兩筆，按「取消」只刪除這一筆。`)) {
+          idsToRemove.push(paired.id);
+        }
       }
+
+      if (type === 'pocket') {
+        dayData.pocket = dayData.pocket.filter((entry) => !idsToRemove.includes(entry.id));
+      } else {
+        dayData.itinerary = dayData.itinerary.filter((entry) => !idsToRemove.includes(entry.id));
+      }
+      renderAll();
+      saveState();
+      showToast(idsToRemove.length > 1 ? '已刪除交通上下車站點' : '已刪除地點');
     }
 
     /* 將口袋名單項目移入當日行程（需選取時間與地圖位置） */
@@ -1627,7 +1749,12 @@
         list.innerHTML = '<li class="text-sm text-slate-500 bg-white border border-dashed border-slate-300 rounded-lg px-3 py-4 text-center">尚無行程</li>';
         return;
       }
-      list.innerHTML = items.map((item, index) => `
+      list.innerHTML = items.map((item, index) => {
+        const hasTime = /^\d{2}:\d{2}$/.test(item.time || '');
+        const timeLabel = hasTime ? escapeHtml(item.time) : '<span class="text-amber-600 font-semibold">待補時間</span>';
+        const missingTimeBadge = !hasTime ? '<span class="ml-2 inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] text-amber-700">待補時間</span>' : '';
+        const canFocus = Number.isFinite(item.lat) && Number.isFinite(item.lng);
+        return `
         <li class="flex gap-3">
           <div class="flex flex-col items-center">
             <span class="w-8 h-8 rounded-full bg-primary-600 text-white text-sm font-bold flex items-center justify-center">${index + 1}</span>
@@ -1635,15 +1762,19 @@
           </div>
           <div class="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-3">
             <div class="flex items-start justify-between gap-2">
-              <div>
-                <p class="font-medium">${item.time}｜${escapeHtml(item.name)}</p>
+              <button type="button" class="focus-item-btn min-w-0 flex-1 text-left rounded-lg ${canFocus ? 'hover:bg-slate-50 active:bg-slate-100' : ''}" data-id="${item.id}">
+                <p class="font-medium">${timeLabel}｜${escapeHtml(item.name)}${missingTimeBadge}</p>
                 <p class="text-xs text-slate-500 mt-1">${escapeHtml(item.placeType || '室內')}・${escapeHtml(item.category)}${item.note ? `・${escapeHtml(item.note)}` : ''}・NT$ ${item.cost.toLocaleString('zh-TW')}</p>
+                ${canFocus ? '<p class="text-[11px] text-primary-700 mt-1">點一下可在地圖定位</p>' : '<p class="text-[11px] text-slate-400 mt-1">此行程沒有地圖座標</p>'}
+              </button>
+              <div class="flex shrink-0 items-center gap-1">
+                <button type="button" class="edit-item-btn min-h-[36px] px-2 rounded-lg text-sm text-primary-700 hover:bg-primary-50" data-id="${item.id}">編輯</button>
+                <button type="button" class="remove-item-btn min-h-[36px] px-2 rounded-lg text-sm text-red-600 hover:bg-red-50" data-id="${item.id}" data-type="itinerary">刪除</button>
               </div>
-              <button type="button" class="remove-item-btn shrink-0 min-h-[36px] px-2 rounded-lg text-sm text-red-600 hover:bg-red-50" data-id="${item.id}" data-type="itinerary">刪除</button>
             </div>
           </div>
-        </li>
-      `).join('');
+        </li>`;
+      }).join('');
     }
 
     /* 將公尺轉為易讀距離 */
@@ -1685,6 +1816,79 @@
       renderRouteModeButtons();
       updateRouteLine();
       saveState();
+    }
+
+    /* 開啟編輯行程視窗，載入指定項目的時間、費用與備註 */
+    function openEditItemModal(itemId) {
+      const item = getCurrentItems().find((entry) => entry.id === itemId);
+      if (!item) return;
+      appState.editingItemId = itemId;
+      document.getElementById('editItemName').textContent = item.name;
+      document.getElementById('editItemTimeInput').value = item.time || '';
+      document.getElementById('editItemCostInput').value = String(Number(item.cost) || 0);
+      document.getElementById('editItemNoteInput').value = item.note || '';
+      clearEditItemErrors();
+      document.getElementById('editItemModal').classList.remove('hidden');
+      document.getElementById('editItemModal').classList.add('flex');
+      setTimeout(() => document.getElementById('editItemTimeInput').focus(), 50);
+    }
+
+    /* 關閉編輯行程視窗並清除編輯狀態 */
+    function closeEditItemModal() {
+      appState.editingItemId = null;
+      document.getElementById('editItemModal').classList.add('hidden');
+      document.getElementById('editItemModal').classList.remove('flex');
+      clearEditItemErrors();
+    }
+
+    /* 清除編輯行程表單錯誤提示 */
+    function clearEditItemErrors() {
+      ['editItemTimeInput', 'editItemCostInput'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('border-red-400');
+      });
+      ['editItemTimeError', 'editItemCostError'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) { el.textContent = ''; el.classList.add('hidden'); }
+      });
+    }
+
+    /* 儲存行程編輯結果（時間、費用、備註） */
+    function saveEditedItem() {
+      const dayData = getCurrentDayData();
+      const item = dayData.itinerary.find((entry) => entry.id === appState.editingItemId);
+      if (!item) {
+        closeEditItemModal();
+        return;
+      }
+      clearEditItemErrors();
+      const time = document.getElementById('editItemTimeInput').value;
+      const rawCost = document.getElementById('editItemCostInput').value;
+      const cost = Number(rawCost);
+      const note = document.getElementById('editItemNoteInput').value.trim();
+      let valid = true;
+
+      if (!time || !/^\d{2}:\d{2}$/.test(time)) {
+        setFieldError('editItemTimeInput', 'editItemTimeError', '請輸入有效時間');
+        valid = false;
+      }
+      if (rawCost === '' || !Number.isFinite(cost) || !Number.isInteger(cost) || cost < 0 || cost > 100000) {
+        setFieldError('editItemCostInput', 'editItemCostError', '請輸入 0 到 100000 的整數金額');
+        valid = false;
+      }
+      if (!valid) return;
+
+      const sameTime = dayData.itinerary.find((entry) => entry.id !== item.id && entry.time === time);
+      if (sameTime && !confirm(`同一時間已有「${sameTime.name}」，仍要儲存嗎？`)) return;
+
+      item.time = time;
+      item.cost = Math.max(0, cost || 0);
+      item.note = note;
+      sortCurrentItems();
+      renderAll();
+      saveState();
+      closeEditItemModal();
+      showToast('已更新行程');
     }
 
     /* 清除地圖上的路線圖層 */
@@ -1792,14 +1996,51 @@
       }
     }
 
+    /* 取得地圖可視範圍內要顯示的當日行程（含座標） */
+    function getMappableItems() {
+      return getCurrentItems().filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
+    }
+
+    /* 縮放地圖以顯示當天全部景點 */
+    function fitMapToCurrentDay() {
+      if (!appState.map) return;
+      const items = getMappableItems();
+      if (items.length === 0) {
+        showToast('目前沒有可顯示在地圖上的行程');
+        return;
+      }
+      if (items.length === 1) {
+        focusItineraryItem(items[0].id);
+        return;
+      }
+      const bounds = L.latLngBounds(items.map((item) => [item.lat, item.lng]));
+      appState.map.fitBounds(bounds.pad(0.2), { maxZoom: 15 });
+      showToast('已顯示當天全部景點');
+    }
+
+    /* 定位到指定行程地點並開啟提示 */
+    function focusItineraryItem(itemId) {
+      const item = getCurrentItems().find((entry) => entry.id === itemId);
+      if (!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lng) || !appState.map) {
+        showToast('此行程沒有可定位的地圖位置');
+        return;
+      }
+      appState.map.flyTo([item.lat, item.lng], 16, { duration: 0.6 });
+      const marker = appState.markerById[itemId];
+      if (marker) marker.openPopup();
+    }
+
     /* 渲染地圖標記與路線（僅行程） */
     function renderMapLayers() {
       if (!appState.map || !appState.markersLayer) return;
       appState.markersLayer.clearLayers();
-      const items = getCurrentItems().filter((i) => typeof i.lat === 'number' && typeof i.lng === 'number');
+      appState.markerById = {};
+      const items = getMappableItems();
       items.forEach((item, index) => {
         const marker = L.marker([item.lat, item.lng]).addTo(appState.markersLayer);
-        marker.bindPopup(`<strong>${index + 1}. ${escapeHtml(item.name)}</strong><br>${item.time}｜${escapeHtml(item.category)}`);
+        const timeLabel = item.time || '待補時間';
+        marker.bindPopup(`<strong>${index + 1}. ${escapeHtml(item.name)}</strong><br>${escapeHtml(timeLabel)}｜${escapeHtml(item.category)}`);
+        appState.markerById[item.id] = marker;
       });
       updateRouteLine();
     }
@@ -2044,6 +2285,20 @@
       document.getElementById('dayCountModal').addEventListener('click', (e) => {
         if (e.target.id === 'dayCountModal') closeDayCountModal();
       });
+      document.getElementById('closeEditItemModalBtn').addEventListener('click', closeEditItemModal);
+      document.getElementById('cancelEditItemBtn').addEventListener('click', closeEditItemModal);
+      document.getElementById('saveEditItemBtn').addEventListener('click', saveEditedItem);
+      document.getElementById('editItemModal').addEventListener('click', (e) => {
+        if (e.target.id === 'editItemModal') closeEditItemModal();
+      });
+      document.getElementById('editItemTimeInput').addEventListener('input', clearEditItemErrors);
+      document.getElementById('editItemCostInput').addEventListener('input', clearEditItemErrors);
+      document.getElementById('editItemNoteInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveEditedItem();
+        }
+      });
       document.getElementById('dayCountInput').addEventListener('input', clearDayCountError);
       document.getElementById('dayCountInput').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -2084,7 +2339,9 @@
         clearPlaceFormErrors();
       });
       document.getElementById('transportPresetInput').addEventListener('change', applyTransportPreset);
+      document.getElementById('placeTargetInput').addEventListener('change', syncTransportPresetUI);
       document.getElementById('placeTimeInput').addEventListener('input', clearPlaceFormErrors);
+      document.getElementById('placeArrivalTimeInput').addEventListener('input', clearPlaceFormErrors);
       document.getElementById('placeCostInput').addEventListener('input', clearPlaceFormErrors);
       document.getElementById('placeSuggestions').addEventListener('click', (e) => {
         const btn = e.target.closest('.suggestion-item');
@@ -2110,9 +2367,20 @@
         if (btn) removeItem(btn.dataset.id, btn.dataset.type);
       });
       document.getElementById('itineraryList').addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.edit-item-btn');
+        if (editBtn) {
+          openEditItemModal(editBtn.dataset.id);
+          return;
+        }
         const btn = e.target.closest('.remove-item-btn');
-        if (btn) removeItem(btn.dataset.id, btn.dataset.type);
+        if (btn) {
+          removeItem(btn.dataset.id, btn.dataset.type);
+          return;
+        }
+        const focusBtn = e.target.closest('.focus-item-btn');
+        if (focusBtn) focusItineraryItem(focusBtn.dataset.id);
       });
+      document.getElementById('fitMapBtn').addEventListener('click', fitMapToCurrentDay);
 
       document.getElementById('rainModeToggle').addEventListener('change', () => {
         appState.rainMode = document.getElementById('rainModeToggle').checked;
